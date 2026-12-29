@@ -1,10 +1,11 @@
 // P4: every session uses its own account, and no login or address shows up anywhere else.
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOME, loadState, OUT, REPO, run, saveOut, sh, userEnv } from "../lib/base.mjs";
 import { calls, callsWith, fingerprint } from "../lib/apilog.mjs";
-import { ask } from "../lib/herdr.mjs";
+import { ask, openPane, toPrompt, type } from "../lib/herdr.mjs";
 import { mark } from "../lib/marks.mjs";
-import { accountDir, claudeOf, gopilot, INSTALL, record, refreshPanes } from "../lib/product.mjs";
+import { accountDir, claudeOf, gopilot, INSTALL, loginEnv, record, refreshPanes } from "../lib/product.mjs";
 import { addressFor, searchFiles, tokenFor } from "../lib/secrets.mjs";
 
 export async function accountsApart() {
@@ -19,19 +20,34 @@ export async function accountsApart() {
   const s = sessions[2], other = s.account === "work" ? "second" : "work", r = gopilot("move", s.name, other);
   refreshPanes([s]);
   mark("P4", "`gopilot move` to the other account: exit code", r.code, "=", 0, "", (r.err || r.out).slice(-300));
-  const { toPrompt } = await import("../lib/herdr.mjs");
   await toPrompt(s.pane, `${s.name}-moved`);
   const ms = await ask(s, "MARK-MOVED"), call = callsWith("MARK-MOVED").at(-1);
   mark("P4", "after the move: answers", ms !== null, "=", true);
   mark("P4", "after the move: uses the other login and keeps the conversation", call?.token === fingerprint(tokenFor(other)) && call?.allMarks.includes(`MARK-UP${s.i}`), "=", true);
   gopilot("move", s.name, s.account);
+  refreshPanes([s]);
+  mark("P4", "after moving back: at a prompt", (await toPrompt(s.pane, `${s.name}-moved-back`)).ok, "=", true);
   const [c] = claudeOf(s);
   mark("P4", "record after moving back", record(s.name)?.account, "=", s.account, "", c?.configDir ?? "");
 }
 
+// Claude itself writes the address of the signed-in account into its conversation files. Shown with a Claude that never
+// met Go-pilot: own settings folder, own project, started by hand.
+async function plainClaude() {
+  const dir = join(HOME, "plain-claude"), project = join(HOME, "plain-project");
+  mkdirSync(dir, { recursive: true }); mkdirSync(project, { recursive: true });
+  writeFileSync(join(dir, "settings.json"), JSON.stringify({ env: loginEnv("plain"), permissions: { defaultMode: "default" } }), { mode: 0o600 });
+  writeFileSync(join(dir, ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: addressFor("plain"), organizationName: addressFor("plain") } }), { mode: 0o600 });
+  const pane = openPane(project, "plain");
+  type(pane, `env -u HERDR_ENV -u GOPILOT_SESSION CLAUDE_CONFIG_DIR='${dir}' claude`);
+  const ready = await toPrompt(pane, "plain"), answered = ready.ok && (await ask({ pane }, "MARK-PLAIN")) !== null;
+  const found = searchFiles([join(dir, "projects")], [{ label: "address", text: addressFor("plain") }]);
+  mark("P4", "control: Claude without Go-pilot writes the address into its own conversation files", answered && found.hits.length > 0, "=", true, "", `answered: ${answered}, files: ${found.files}`);
+}
+
 export async function nothingLeaked(extraFolder) {
-  const names = ["work", "second"];
-  const words = names.flatMap((n) => [{ label: `login of ${n}`, text: tokenFor(n) }, { label: `address of ${n}`, text: addressFor(n) }]);
+  await plainClaude();
+  const names = ["work", "second"], login = (n) => [{ label: `login of ${n}`, text: tokenFor(n) }], address = (n) => [{ label: `address of ${n}`, text: addressFor(n) }];
   // What a leak would come from: is the planted address really what Claude would print?
   const shows = names.filter((n) => run("claude", ["auth", "status"], { env: userEnv({ CLAUDE_CONFIG_DIR: accountDir(n) }) }).out.includes(addressFor(n)));
   console.log(`(claude auth status prints the planted address for ${shows.length} of ${names.length} accounts)`);
@@ -39,10 +55,16 @@ export async function nothingLeaked(extraFolder) {
   saveOut("list.txt", gopilot("list", "--json").out + gopilot("account", "list").out);
   saveOut("journal.txt", sh("journalctl --user --no-pager -n 20000 2>&1; journalctl --no-pager -n 20000 2>&1 | tail -20000"));
   saveOut("processes.txt", sh("ps -eww -o args"));
-  const own = searchFiles(names.map(accountDir), words);
+  const own = searchFiles(names.map(accountDir), names.flatMap((n) => [...login(n), ...address(n)]));
   mark("P4", "control: the search finds login and address inside the account folders", new Set(own.hits.map((h) => h.split(" in ")[0])).size, "=", 4);
-  const roots = [HOME, "/tmp", "/var/tmp", REPO, INSTALL, OUT, process.env.XDG_RUNTIME_DIR, extraFolder].filter(Boolean);
-  const found = searchFiles([...new Set(roots)], words, names.map(accountDir), (p) => p.includes(`${join("node_modules", "@")}`) || /\/\.npm\/_cacache$/.test(p));
-  mark("P4", `login or address anywhere else (${found.files} files searched)`, found.hits.length, "=", 0, "", found.hits.slice(0, 6).join(" ; "));
-  mark("P4", "files searched", found.files, ">=", 200);
+  const roots = [...new Set([HOME, "/tmp", "/var/tmp", REPO, INSTALL, OUT, process.env.XDG_RUNTIME_DIR, extraFolder].filter(Boolean))];
+  const packages = (p) => p.includes(`${join("node_modules", "@")}`) || /\/\.npm\/_cacache$/.test(p);
+  // A login may be in the settings file of its own account and nowhere else, Claude's conversations included.
+  const logins = names.map((n) => searchFiles(roots, login(n), [join(accountDir(n), "settings.json")], packages));
+  const addresses = searchFiles(roots, names.flatMap(address), [...names.map(accountDir), join(HOME, ".claude/projects")], packages);
+  saveOut("leak-places.txt", `${[...logins, addresses].flatMap((f) => f.around).join("\n")}\n`); // the words themselves are masked
+  const all = logins.flatMap((f) => f.hits);
+  mark("P4", `login anywhere but in its own account's settings file (${logins[0].files} files searched)`, all.length, "=", 0, "", all.slice(0, 6).join(" ; "));
+  mark("P4", `address outside the account folders and Claude's own conversation files (${addresses.files} files searched)`, addresses.hits.length, "=", 0, "", addresses.hits.slice(0, 6).join(" ; "));
+  mark("P4", "files searched", Math.min(logins[0].files, addresses.files), ">=", 200);
 }

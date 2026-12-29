@@ -78,13 +78,13 @@ export async function oneBigProgram() {
   mark("P2", "limit of the session after `sessionMemoryMB` 700", unitMB(unit).maxMB, "=", 700, "MB");
   for (const [what, tag, command] of [["one program of 1,400 MB", "BIG", `${HOG} 1400 5`], ["12 workers of about 90 MB", "MANY", `${HOG} 48 20 12`]]) {
     clearKernelLog();
-    const pid = claudeOf(s)[0]?.pid;
+    const pid = claudeOf(s)[0]?.pid, before = new Set(sh("ps -eo pid=").split("\n").map(Number));
     bashTask(tag.toLowerCase(), command);
     type(s.pane, `run MARK-${tag} [[DO:${tag.toLowerCase()}]]`);
     const p = await probe(others, `P${tag}`, () => toolResult(`MARK-${tag}`) || claudeOf(s)[0]?.pid !== pid, 90_000);
     const result = toolResult(`MARK-${tag}`)?.result.text ?? "no result", log = kernelLog(tag), kills = log === null ? null : parseKills(log);
     mark("P2", `${what}: programs the kernel stopped`, kills?.length, ">=", 1, "", kills?.map((k) => k.program).join(","));
-    mark("P2", `${what}: stopped programs that were not the program itself (Claude, Herdr, other sessions)`, kills?.filter((k) => k.program !== "node" || !k.limitOf?.includes(unit)).length, "=", 0, "", result.slice(0, 200));
+    mark("P2", `${what}: stopped programs that ran before it (Claude, Herdr, other sessions) or belong to another limit`, kills?.filter((k) => before.has(k.pid) || !k.limitOf?.includes(unit)).length, "=", 0, "", result.slice(0, 200));
     mark("P2", `${what}: the same Claude is still there`, pid !== undefined && claudeOf(s)[0]?.pid === pid, "=", true);
     mark("P2", `${what}: its answer afterwards`, await ask(s, `MARK-AFTER${tag}`), "<=", 2000, "ms");
     mark("P2", `${what}: slowest answer of the 7 others (${p.count} asked)`, p.slowest, "<=", 2000, "ms");
