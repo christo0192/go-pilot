@@ -153,6 +153,8 @@ test("a token or an email reaches no output and no file outside the account fold
   const outputs = [];
   const say = async (...args) => { const r = await run(env, ...args); outputs.push(r.text); return r; };
   await say(["add", "work"], [paste(env, "work", `${TOKEN} broken`), { does: () => writeFileSync(settingsOf(env, "work"), `{"env": ${TOKEN}`) }, { does: () => writeFileSync(settingsOf(env, "work"), JSON.stringify({ env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN } })) }]);
+  await say(["add", "wrongplace"], [{ types: TOKEN }, { types: "q" }]);
+  assert.match(outputs.at(-1), /Do not paste it in this window/);
   await say(["add", EMAIL]);
   await say(["add", "work", TOKEN]);
   await say(["add", "home", `--${TOKEN}`]);

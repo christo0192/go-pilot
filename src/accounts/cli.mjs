@@ -91,6 +91,7 @@ export async function main(argv, {
       say();
       let trouble;
       if (/^q/i.test(answer ?? "")) trouble = "Stopped.";
+      else if (answer?.length > 10) trouble = "That looked like a token. Do not paste it in this window; put it in the settings file, save, and only then press Enter.";
       else if (same(settingsStamp(name, env))) trouble = "There is no new token in the settings file yet. Did you paste it and save the file?";
       else {
         const status = check(name);

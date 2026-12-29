@@ -59,7 +59,15 @@ export function checkLimits({ env, limits: use }) {
     : "Log in as a normal user on a Linux with systemd, then open Go-pilot again.");
 }
 
-export function checkLinger({ user = userInfo().username, folder = "/var/lib/systemd/linger", limitsWork, wsl = isWsl() }) {
+function ownName() {
+  try {
+    return userInfo().username;
+  } catch {
+    return process.env.USER || "unknown"; // some containers have no entry for the user
+  }
+}
+
+export function checkLinger({ user = ownName(), folder = "/var/lib/systemd/linger", limitsWork, wsl = isWsl() }) {
   if (!limitsWork) return skip("linger", "Keeping sessions running without a window: not checked, it needs systemd");
   if (existsSync(join(folder, user))) return ok("linger", "Sessions keep running when the window is closed");
   return warn("linger", "Linux may stop the sessions some time after the window is closed",
@@ -167,17 +175,25 @@ export function checkGuard({ env, run }) {
 
 export async function runChecks({ env = process.env, run = runProgram, limits: use = limits } = {}) {
   const context = { env, run, limits: use };
-  const limitsCheck = checkLimits(context);
+  // One broken check must not hide the others.
+  const safely = async (id, check) => {
+    try {
+      return await check();
+    } catch (error) {
+      return fail(id, `This check could not run: ${id} (${error.code ?? "unexpected problem"})`, INSTALL_AGAIN);
+    }
+  };
+  const limitsCheck = await safely("limits", () => checkLimits(context));
   return [
-    checkClaude(context),
-    checkHerdr(context),
+    await safely("claude", () => checkClaude(context)),
+    await safely("herdr", () => checkHerdr(context)),
     limitsCheck,
-    checkLinger({ limitsWork: limitsCheck.status === "ok" }),
-    checkMemory(context),
-    await checkWindows(context),
-    ...checkAccounts(context),
-    checkRecords(context),
-    checkGuard(context),
+    await safely("linger", () => checkLinger({ limitsWork: limitsCheck.status === "ok" })),
+    await safely("memory", () => checkMemory(context)),
+    await safely("windows", () => checkWindows(context)),
+    ...[await safely("accounts", () => checkAccounts(context))].flat(),
+    await safely("sessions", () => checkRecords(context)),
+    await safely("guard", () => checkGuard(context)),
     { id: "cleanup", status: "note", text: 'Conversations started with plain "claude", outside Go-pilot, are deleted by Claude after 30 days; Go-pilot keeps its own for a year' },
   ];
 }

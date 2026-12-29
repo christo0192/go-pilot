@@ -60,6 +60,15 @@ test("--json holds the same checks; other words are wrong usage", async () => {
   assert.equal((await doctor({}, ["--wrong"])).code, 2);
 });
 
+test("a check that breaks is reported without its details, and the others still run", async () => {
+  const broken = { ...LIMITS, ensureSlice: () => { throw new Error(EMAIL); } };
+  const { code, text } = await doctor({ env: newHome(), run: programs(), limits: broken });
+  assert.equal(code, 1);
+  assert.match(text, /This check could not run: limits/);
+  assert.match(text, /Claude Code 2\.1\.358/);
+  assert.ok(!text.includes(EMAIL));
+});
+
 test("an old Claude fails, a newer one passes", () => {
   const status = (claude) => checks.checkClaude({ env: {}, run: programs({ claude }) }).status;
   assert.equal(status("2.1.215 (Claude Code)"), "fail");
