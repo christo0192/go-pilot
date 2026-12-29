@@ -4,6 +4,7 @@ import { posix as path } from "node:path";
 import { judgeGit } from "./git.mjs";
 import { curl, ghApi, wget } from "./http.mjs";
 import { GLOBS, describeRisk, plain, riskyTarget } from "./paths.mjs";
+import { LOGIN_FILE, LOGIN_HINT, LOGIN_TEXT, configDir, readsLogin } from "./logins.mjs";
 import { UNKNOWN, Unclear, literal, parseShell } from "./shell.mjs";
 
 const DELETERS = new Set(["rm", "rmdir", "unlink", "shred", "rimraf"]);
@@ -12,10 +13,11 @@ const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "ash", "fish"]);
 const POWERSHELLS = new Set(["powershell", "pwsh"]);
 const INTERPRETERS = new Set(["python", "python3", "node", "ruby", "perl", "php", "deno", "bun"]);
 const DATABASES = new Set(["psql", "mysql", "mariadb", "sqlite3", "duckdb", "sqlcmd", "bq", "clickhouse-client", "supabase", "prisma", "wrangler"]);
-const SQL = /\b(?:drop\s+(?:table|database|schema|view|column|index|type|function|role|user|policy|trigger|materialized)|truncate\s+(?:table\b|["\w])|delete\s+from)\b/i;
-const CODE_DELETES = /\b(?:rmtree|rmSync|rimraf|rm_rf|rm_r|remove_entry_secure|remove_tree)\s*\(|\bfs\w{0,20}(?:\.promises)?\.rm\s*\(|\brm\s*\(.{0,200}\brecursive\b/;
-const LISTED = /(?:^|[^\w.-])(rm|rmdir|unlink|shred|rimraf|remove-item|del|git|gh|npm|curl|wget|psql|terraform|kubectl|supabase|vercel|fly|flyctl|docker|bq|gsutil|gcloud|aws|prisma|dropdb|wrangler|rsync|wsl)(?![\w.-])/i;
-const SECRETS = /\.credentials\.json|accounts\/[^\s/]{1,64}\/settings\.json/;
+const SQL = /\b(?:drop\s+(?:table|database|schema|view|column|index|type|function|role|user|policy|trigger|materialized)|truncate\s+["\w]+|delete\s+from)\b/i;
+// Calls that delete, in the languages of INTERPRETERS. 2 = the path, when it is written out in full.
+const CODE_DELETES = /(?:\b(?:rmtree|rmSync|rimraf|rm_rf|rm_r|remove_entry_secure|remove_tree|unlinkSync|rmdirSync|removedirs|unlink|rmdir|os\.remove|File\.delete)|\bfs\w{0,20}(?:\.promises)?\.rm|\brm(?=\s{0,9}\(.{0,200}\brecursive\b))\s{0,99}\(\s{0,99}(?:(['"])([^'"\\\n]{1,500})\1\s{0,99}[,)])?/g;
+const PATH_BEFORE = /\bPath\(\s{0,9}(['"])([^'"\\\n]{1,500})\1\s{0,9}\)\.$/;
+const LISTED = /(?:^|[^\w.-])(rm|rmdir|unlink|shred|rimraf|remove-item|del|git|gh|npm|curl|wget|psql|terraform|kubectl|supabase|vercel|fly|flyctl|docker|bq|gsutil|gcloud|aws|prisma|dropdb|wrangler|rsync|wsl|find|docker-compose|podman|tofu|redis-cli|rmtree|rmSync|gopilot)(?![\w.-])/i;
 
 // Programs that start another program: which of their options take a value,
 // and how many plain words come before the command.
@@ -38,22 +40,28 @@ const WRAPPERS = {
   npx: { value: "-p --package" }, bunx: {}, uvx: { value: "--from" },
 };
 const LAUNCHERS = [ // "pnpm dlx vercel", "uv run psql"
-  { cmd: ["pnpm", "yarn", "npm", "bun"], word: ["dlx", "exec", "x", "run"] },
+  { cmd: ["pnpm", "yarn", "npm", "bun"], word: ["dlx", "exec", "x", "run", "run-script"], scripts: true },
   { cmd: ["uv", "poetry", "pipenv", "bundle"], word: ["run", "exec"] },
 ];
 const BEHIND_DASHES = new Set(["dotenv", "doppler", "op", "mise", "direnv", "wsl"]); // "dotenv -- supabase db push"
 
+const PRINTERS = new Set(["echo", "printf"]);
+
 const deletion = (reason) => ({ group: "deletion", reason });
 const union = (a, b) => { const all = [...new Set([...a, ...b])]; return all.length > 4 ? [null] : all; };
-const isDeleter = (word) => DELETERS.has(path.basename(plain(word ?? "")));
+// "vercel@latest", "/usr/bin/rm" and "@scope/tool@1.2" without what surrounds the name.
+const bareName = (word) => word.replace(/^.*[/\\]/, "").replace(/^([^@]+)@.*$/, "$1").replace(/^(python|ruby|perl|php)[\d.]+$/, "$1");
+const isDeleter = (word) => DELETERS.has(bareName(plain(word ?? "")));
+const NPM_OPTIONS = "-C -w -F -p -c --prefix --dir --cwd --workspace --filter --package --call";
 
 export function judgeCommand(text, ctx, { ps = false } = {}) {
-  if (SECRETS.test(text)) return { group: "secrets", reason: "uses a file that holds the login of one of your Claude accounts" };
+  if (LOGIN_TEXT.test(text)) return LOGIN_FILE;
   try {
     return new Walk(ctx).text(text, { cwds: [ctx.cwd], ps });
   } catch (error) {
     // Text a shell would refuse, or that is nested absurdly deep: ask if a listed word is in it.
     if (!(error instanceof Unclear) && !(error instanceof RangeError)) throw error;
+    if (LOGIN_HINT.test(text)) return LOGIN_FILE;
     const word = LISTED.exec(text)?.[1];
     return word ? deletion(`could not be read fully by Go-pilot, and "${word}" is in it. Look at it before you allow it`) : null;
   }
@@ -98,7 +106,9 @@ class Walk {
           st.cwds = chain.start;
           for (const name of chain.names) st.scope.vars.set(name, null);
         } else if (item.op === "|" || pipe.length) st.cwds = here;
-        if (item.op === "|") { if (last) pipe.push(last); } else pipe = [];
+        // Only a command that makes text of its own is worth keeping: "echo x | tee log | bash".
+        if (item.op !== "|") pipe = [];
+        else if (last && (!pipe.length || last.here.length || PRINTERS.has(literal(last.words[0] ?? [])))) pipe = [last];
         if (item.op === "||") endChain(["exit", "return"].includes(literal(items[i + 1]?.words?.[0] ?? [{}])));
         else if (item.op === ";" || item.op === "&") endChain(false);
         if (item.op !== "|") here = st.cwds;
@@ -136,6 +146,8 @@ class Walk {
         if (found) return found;
       }
     }
+    const files = item.files.map((w) => plain(this.expand(w, st)));
+    if (files.length && !st.remote && readsLogin("<", files, st.cwds, this.ctx)) return LOGIN_FILE;
     if (!item.words.length) return null;
     let words = item.words;
     const declares = ["export", "declare", "local", "readonly", "typeset"].includes(literal(words[0]));
@@ -158,6 +170,7 @@ class Walk {
     if (st.ps && words.length > 2 && literal(words[1]) === "=") words = words.slice(2); // $x = Remove-Item y
 
     const args = words.map((w) => this.expand(w, st));
+    if (!["test", "[", "[["].includes(plain(args[0])) && words.some((w) => w.some((p) => (p.name ?? p.maybe) === "CLAUDE_CODE_OAUTH_TOKEN"))) return LOGIN_FILE;
     if (args[0].includes(UNKNOWN)) {
       const inner = words[0].flatMap((p) => p.cmds ?? []).flatMap((x) => x.words ?? []);
       if (inner.some((w) => isDeleter(literal(w)))) return deletion("deletes files, but which ones is only known when the command runs");
@@ -177,6 +190,7 @@ class Walk {
     if (name === "~" || name === "HOME") return { text: this.ctx.home };
     for (let scope = st.scope; scope; scope = scope.up) if (scope.vars.has(name)) return scope.vars.get(name);
     if (name === "PWD" && st.cwds.length === 1 && st.cwds[0]) return { text: st.cwds[0] };
+    if (name === "CLAUDE_CONFIG_DIR" && !st.counts.has(name)) return { text: configDir(this.ctx) };
     if (name === "TMPDIR" && !st.counts.has(name) && this.ctx.env.TMPDIR) return { text: this.ctx.env.TMPDIR };
     return null;
   }
@@ -197,7 +211,7 @@ class Walk {
       return { text: `${this.ctx.env.TMPDIR ?? "/tmp"}/mktemp-result`, fragile: true };
     }
     const text = parts.length ? this.expand(parts, st) : "";
-    return text.includes(UNKNOWN) ? null : { text: plain(text) };
+    return text.includes(UNKNOWN) ? null : { text: plain(text).replace(/^~(?=\/|$)/, this.ctx.home) };
   }
 
   expand(word, st) {
@@ -210,7 +224,7 @@ class Walk {
         const value = this.lookup(part.name, st);
         fragile ||= Boolean(value?.fragile);
         out += value === null || (!part.quoted && part.name !== "~" && /[\s*?[]/.test(value.text)) ? UNKNOWN : value.text;
-      } else out += UNKNOWN;
+      } else out += part.maybe === "CLAUDE_CONFIG_DIR" ? configDir(this.ctx) : UNKNOWN; // "${CLAUDE_CONFIG_DIR:-...}"
     }
     if (fragile && /[\uE001-\uE004]/.test(out)) return UNKNOWN; // if mktemp failed, "$T"/* is /*
     if (word[0]?.name === "~" && typeof word[1] === "string" && !word[1].startsWith("/")) return UNKNOWN; // ~someone
@@ -224,11 +238,12 @@ class Walk {
     const shell = (text, more = {}) => this.text(plain(text), { cwds: st.cwds, remote: st.remote, ...more });
     if (args[0] === "--") return again(args.slice(1));
     const command = plain(args[0]);
-    let name = command.replace(/^.*[/\\]/, "").replace(/\.exe$/i, "");
+    let name = bareName(command).replace(/\.exe$/i, "");
     if (st.ps || /\.exe$/i.test(command)) name = name.toLowerCase();
     const rest = args.slice(1);
     const words = rest.map(plain);
 
+    if (!st.remote && !Object.hasOwn(WRAPPERS, name) && !SHELLS.has(name) && readsLogin(name, words, st.cwds, this.ctx)) return LOGIN_FILE;
     if (name === "cd" || name === "pushd") return this.cd(rest, st, io.chain);
     if (name === "popd") { st.cwds = [null]; return null; }
     if (name === "set") { if (words.some((w) => /^-[a-z]*e/.test(w))) st.strict = true; return null; }
@@ -280,7 +295,7 @@ class Walk {
     }
     if (["docker", "podman", "kubectl", "docker-compose"].includes(name)) {
       const at = words.findIndex((w) => w === "exec" || w === "run");
-      const start = at < 0 ? -1 : words.findIndex((w, i) => i > at + 1 && (isDeleter(w) || SHELLS.has(path.basename(w)) || DATABASES.has(w) || w === "find"));
+      const start = at < 0 ? -1 : words.findIndex((w, i) => i > at + 1 && (isDeleter(w) || SHELLS.has(path.basename(w)) || DATABASES.has(w) || INTERPRETERS.has(bareName(w)) || w === "find"));
       if (start > 0) return again(rest.slice(start), {}, { cwds: [null], remote: true });
     }
     // Go-pilot's own "check" and "drive" run the command behind the dashes.
@@ -296,30 +311,61 @@ class Walk {
         const w = words[at];
         if (wrapper.stop?.includes(w)) return null;
         if (name === "env" && /^(-S|--split-string)/.test(w)) return shell(rest.slice(at).join(" ").replace(/^(-S|--split-string=?)/, ""));
+        if (name === "npx" && /^(-c|--call)$/.test(w)) return shell(rest[at + 1] ?? "");
         if (w === "--") { at += 1; break; }
         if (w.startsWith("-") && w !== "-") { if (wrapper.value?.split(" ").includes(w)) at += 1; } else if (!(wrapper.assign && /^[A-Za-z_]\w*=/.test(w))) break;
       }
       return again(rest.slice(at + (wrapper.skip ?? 0)), wrapper.list ? { list: true } : {});
     }
-    if (LAUNCHERS.some((l) => l.cmd.includes(name) && l.word.includes(words[0]))) return again(rest.slice(words[1] === "--" ? 2 : 1));
-    // "yarn prisma migrate reset" runs a tool of the project, "yarn rm lodash" only removes a package.
-    if ((name === "yarn" || name === "pnpm") && words[0] && !words[0].startsWith("-") && !DELETERS.has(words[0])) {
-      const found = again(rest);
-      if (found) return found;
+    const launcher = LAUNCHERS.find((l) => l.cmd.includes(name));
+    if (launcher) {
+      const first = afterOptions(words, NPM_OPTIONS);
+      const next = first + 1 + afterOptions(words.slice(first + 1), NPM_OPTIONS);
+      const starts = launcher.word.includes(words[first]);
+      const script = /^run(-script)?$/.test(words[first]) ? words[next] : name === "npm" ? null : words[first];
+      if (launcher.scripts && this.ctx.rules.liveScripts.some((s) => script?.startsWith(s)) && !words.includes("--dry-run")) {
+        return { group: "production", reason: `runs the project's script "${script.slice(0, 40).replaceAll(UNKNOWN, "...")}", which may change what is live` };
+      }
+      if (starts) {
+        const call = words.slice(first, next).findIndex((w) => w === "-c" || w === "--call");
+        return call < 0 ? again(rest.slice(next)) : shell(rest[first + call + 1] ?? "");
+      }
+      // "yarn prisma migrate reset" runs a tool of the project, "yarn rm lodash" only removes a package.
+      if ((name === "yarn" || name === "pnpm") && first < words.length && !DELETERS.has(words[first])) {
+        const found = again(rest.slice(first));
+        if (found) return found;
+      }
     }
     if (BEHIND_DASHES.has(name) && words.includes("--")) return again(rest.slice(words.indexOf("--") + 1));
 
     if ((DATABASES.has(name) || INTERPRETERS.has(name)) && SQL.test([...words, ...io.feed].join("\n"))) {
       return deletion("deletes data from a database (DROP, TRUNCATE or DELETE)");
     }
-    if (INTERPRETERS.has(name) && (io.feed.length || words.some((w) => /^(?:-[a-zA-Z]{0,3}[cep]|--eval|--print)(?:$|\W)/.test(w) || /^-[ce]./.test(w))) && CODE_DELETES.test([...words, ...io.feed].join("\n"))) {
-      return deletion("runs a piece of code that deletes files or folders. Go-pilot cannot tell which ones");
+    if (INTERPRETERS.has(name) && (io.feed.length || words.some((w) => /^(?:-[a-zA-Z]{0,3}[cep]|--eval|--print)(?:$|\W)/.test(w) || /^-[ce]./.test(w)))) {
+      const code = [...words, ...io.feed].join("\n");
+      if (LOGIN_HINT.test(code) && /settings|credentials/.test(code)) return LOGIN_FILE;
+      const found = this.code(code, st);
+      if (found) return found;
     }
     const flagged = (flags) => words.some((w) => flags.some((f) => w === f || w.startsWith(`${f}=`)));
     const rule = this.ctx.rules.commands.find((r) => r.cmd.split("|").includes(name) && hasWords(words, r.words)
       && (!r.anywhere || words.some((w) => r.anywhere.includes(w))) && (!r.mentions || words.some((w) => w.includes(r.mentions)))
       && (!r.flags || flagged(r.flags)) && !(r.unless && flagged(r.unless)));
     return rule && !words.includes("--help") ? { group: rule.group, reason: rule.says } : null;
+  }
+
+  // Code in another language. A path that is written out in full is judged like "rm path".
+  code(code, st) {
+    const paths = new Set();
+    let unclear = false;
+    for (const call of code.matchAll(CODE_DELETES)) {
+      const target = call[2] ?? PATH_BEFORE.exec(code.slice(Math.max(0, call.index - 540), call.index))?.[2];
+      if (target) paths.add(target);
+      if (!target || paths.size > 100) { unclear = true; break; }
+    }
+    if (unclear || (paths.size && (st.remote || code.includes("chdir")))) return deletion("runs a piece of code that deletes files or folders. Go-pilot cannot tell which ones");
+    const risks = this.risks([...paths], st);
+    return risks.length ? deletion(describeRisk(risks, this.ctx)) : null;
   }
 
   // Commands that arrive on standard input.

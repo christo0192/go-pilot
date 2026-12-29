@@ -49,6 +49,9 @@ export function judgeGit(rest, st, io, ctx) {
       return has("--discard-changes", "--force") || short("f") ? deletion("switches branch and throws away every change that is not committed yet") : null;
     case "restore":
       return (has("--staged") || short("S")) && !has("--worktree") && !short("W") ? null : throwsAway([...names, ...paths]);
+    case "rm":
+      return !(short("r") || has("--recursive")) || has("--cached", "--dry-run") || short("n") ? null
+        : deletion(`deletes ${say([...names, ...paths])} and everything in it. Git only keeps what was committed`);
     case "stash":
       if (names[0] === "clear") return deletion("deletes all work that was put aside with git stash");
       return names[0] === "drop" ? deletion("deletes work that was put aside with git stash") : null;

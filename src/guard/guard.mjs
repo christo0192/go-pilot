@@ -33,14 +33,15 @@ export function contextFor(input, env = process.env) {
 
 // input = Claude's hook JSON. Returns {ask: true, reason, group} or null.
 export function judge(input, ctx = contextFor(input)) {
-  const tool = input.tool_name;
+  const tool = input?.tool_name;
+  if (typeof tool !== "string") return { ask: true, reason: COULD_NOT_READ, group: "deletion" };
   let found = null;
   if (SHELL_TOOLS.has(tool)) {
     const command = input.tool_input?.command;
     // Monitor can also watch a web address; that has no command.
     if (typeof command !== "string") return tool === "Monitor" ? null : { ask: true, reason: COULD_NOT_READ, group: "deletion" };
     found = judgeCommand(command, ctx, { ps: tool === "PowerShell" });
-  } else if (typeof tool === "string" && tool.startsWith("mcp__")) {
+  } else if (tool.startsWith("mcp__")) {
     found = judgeMcp(tool, input.tool_input, ctx.rules.mcp);
   }
   return found && { ask: true, reason: `Go-pilot asks first: this ${found.reason}.`, group: found.group };

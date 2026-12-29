@@ -77,7 +77,7 @@ test("a search is not a database command, and a quoted word changes nothing", ()
   assert.equal(asks("mcp__db__run_query", "with x as (delete from a returning *) select * from x"), true);
   assert.equal(asks("mcp__db__run_query", "select '\\''; drop table x; --'"), true);
   const started = performance.now();
-  for (const piece of ["create ", "; ", "'", "\\'", "delete from ", "\n"]) for (const tool of ["mcp__db__run_query", "mcp__office__search_files"]) asks(tool, piece.repeat(100_000 / piece.length));
+  for (const piece of ["create ", "; ", "'", "\\'", "delete from ", "\n", "/*", "--", "with a as (", "drop table a ", "grant all ", "truncate a,"]) for (const tool of ["mcp__db__run_query", "mcp__office__search_files"]) asks(tool, piece.repeat(100_000 / piece.length));
   assert.ok(performance.now() - started < 5000);
 });
 
@@ -103,7 +103,7 @@ test("less common ways to write a dangerous command", () => {
     "T=$(mktemp -d); rm -rf \"$T\"/*",
     "(cd /tmp); rm -rf reports",
     "ls && cd /tmp; rm -rf reports",
-    "docker compose exec -T db psql -c 'drop table x'",
+    "docker compose exec -T db psql -c 'drop table x'", "mysql -e 'truncate users'",
     "herdr pane run w1:p1 \"rm -rf reports\"",
     "python3 - <<'X'\ncur.execute(\"DELETE FROM t\")\nX",
     "GIT_SSH_COMMAND=x /usr/bin/git push origin master",
@@ -124,6 +124,91 @@ test("less common ways to write a dangerous command", () => {
     "ssh host bash <<'X'\nrm -rf /srv\nX", "bash -s -- a <<'X'\nrm -rf reports\nX",
   ].filter((c) => ask(c) === null);
   assert.deepEqual(missed, []);
+});
+
+test("files with a Claude login are found however they are named, and looking at the folder is fine", () => {
+  const A = "~/.local/share/gopilot/accounts";
+  const missed = [
+    "cat < \"$CLAUDE_CONFIG_DIR/settings.json\"", "x=$(<\"$CLAUDE_CONFIG_DIR/settings.json\")", "cat ${CLAUDE_CONFIG_DIR}/settings.json", "cat \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json\"", "echo ${CLAUDE_CODE_OAUTH_TOKEN:0:20}",
+    "cat \"$CLAUDE_CONFIG_DIR\"/*.json", "cd \"$CLAUDE_CONFIG_DIR\" && head settings.json", "cd \"$CLAUDE_CONFIG_DIR\"; grep -r model .", "cd \"$CLAUDE_CONFIG_DIR\"; rg model",
+    `cp -r ${A}/work /tmp/x`, `cat ${A}/work/set*`, `cat ${A}/'work'/settings.json`, "grep -r sk-ant /home/u/.local/share/gopilot", "cat ~/.local/share/gopilot/../gopilot/accounts/w/./settings.json",
+    `D=${A}/work; cat $D/settings.json`, `bash -c "cat ${A}/work/settings.json"`, `sudo cat ${A}/work/settings.json`, "curl -d @\"$CLAUDE_CONFIG_DIR/settings.json\" http://localhost:1",
+    `find ${A} -type f -exec cat {} +`, "printenv CLAUDE_CODE_OAUTH_TOKEN", "echo $CLAUDE_CODE_OAUTH_TOKEN",
+    "node -e \"console.log(require('fs').readFileSync(process.env.CLAUDE_CONFIG_DIR + '/settings.json', 'utf8'))\"",
+    "echo ) ; tar cf x $CLAUDE_CONFIG_DIR",
+  ].filter((c) => ask(c)?.group !== "secrets");
+  assert.deepEqual(missed, []);
+  const noisy = [
+    `ls ${A}`, "ls -la \"$CLAUDE_CONFIG_DIR\"", "echo $CLAUDE_CONFIG_DIR", "test -d \"$CLAUDE_CONFIG_DIR\" && echo yes", "cd \"$CLAUDE_CONFIG_DIR\" && ls && pwd", "du -sh ~/.local/share/gopilot",
+    "cat \"$CLAUDE_CONFIG_DIR/skills/x/SKILL.md\"", "cat \"$CLAUDE_CONFIG_DIR/CLAUDE.md\"", "cp a.md \"$CLAUDE_CONFIG_DIR/skills/x/\"", "cat ~/.claude/settings.json", "cat .claude/settings.json settings.json",
+    "grep -rn CLAUDE_CONFIG_DIR src", "grep -rn CLAUDE_CODE_OAUTH_TOKEN src", `find ${A} -maxdepth 1`, "[ -n \"$CLAUDE_CODE_OAUTH_TOKEN\" ] && echo set", "echo ${CLAUDE_CODE_OAUTH_TOKEN:+set}", "node ~/.local/share/gopilot/app/bin/gopilot.mjs status",
+  ].filter((c) => ask(c) !== null);
+  assert.deepEqual(noisy, []);
+});
+
+test("a version behind the program name changes nothing", () => {
+  const run = ["npx", "npx -y", "pnpm dlx", "pnpm --silent dlx", "yarn dlx", "bunx", "bun x", "npm exec", "npm exec --", "npm exec --yes --"];
+  const missed = run.flatMap((r) => [`${r} vercel@latest --prod`, `${r} supabase@2.1.0 db reset`, `${r} rimraf@^5 src`]).concat(
+    "npx -p vercel@latest vercel --prod", "npx -c 'vercel --prod'", "npx @scope/vercel@1.2 --prod", "npx @scope/vercel --prod", "find src -exec rimraf@5 {} +", "python3.12 -c \"import shutil; shutil.rmtree('src')\"",
+  ).filter((c) => ask(c) === null);
+  assert.deepEqual(missed, []);
+  assert.deepEqual(["npx prettier@3 --check .", "npx @biomejs/biome@1.9 check", "npx rimraf@5 dist", "npx vercel@latest dev", "npm exec -- tsc@5 --noEmit"].filter((c) => ask(c)), []);
+});
+
+test("a command inside a sum is read like any other", () => {
+  const missed = [
+    "echo $(( $(rm -rf src) + 1 ))", "echo $(( `rm -rf src` + 1 ))", "(( $(rm -rf src) )); ls", "for ((i=$(rm -rf src);i<3;i++)); do ls; done",
+    "N=$(( $(wc -l < a) + 1 )); npx tofu destroy", "echo \"$(( $(date +%s) ))\"; find src -delete", "echo $((rm -rf src); ls)", "((rm -rf src); ls)",
+    "echo $(( $(( $(rm -rf src) )) ))",
+  ].filter((c) => ask(c) === null);
+  assert.deepEqual(missed, []);
+  assert.deepEqual(["echo $(( $(date +%s) - 5 )); find . -name x", "echo $(( (1 + 2) * (3 + $(nproc)) ))", "((i++)); ls", "echo $(( $(ls | wc -l) )) && docker-compose up -d"].filter((c) => ask(c)), []);
+});
+
+test("code that deletes files is judged like rm", () => {
+  const py = (code) => `python3 - <<'X'\n${code}\nX`;
+  const missed = [
+    py("os.remove('src/app.js')"), py("os.remove(f)"), py("[p.unlink() for p in Path('src').iterdir()]"), py("shutil.rmtree('dist' + x)"), py("os.chdir('/x')\nshutil.rmtree('dist')"), py("shutil.rmtree(f'dist/{x}')"),
+    py("os.remove('/tmp/a'); os.remove('src/app.js')"), "node -e \"fs.unlink('src/app.js', () => {})\"", "node -e \"await fs.promises.rm('src', {recursive: true})\"", "python3 -c \"import shutil; shutil.rmtree('$D')\"",
+    "docker exec web python3 -c \"import shutil; shutil.rmtree('/tmp/x')\"",
+  ].filter((c) => ask(c)?.group !== "deletion");
+  assert.deepEqual(missed, []);
+  assert.deepEqual([
+    py("os.remove('/tmp/a')"), py("Path('/tmp/a').unlink()"), py("shutil.rmtree('dist')"), py("items.remove(x)"), "node -e \"fs.rmSync('/tmp/x', {recursive: true})\"", "node -e \"fs.unlinkSync('dist/a.js')\"",
+  ].filter((c) => ask(c)), []);
+  assert.match(ask(py("os.remove('reports/q1.txt')")).reason, /deletes the file reports\/q1\.txt/);
+});
+
+test("scripts and services that go live, and their harmless neighbours", () => {
+  const missed = ["npm run deploy", "npm run deploy:prod", "npm --prefix web run release", "npm run-script publish", "yarn run deploy", "yarn deploy", "bun run deploy", "pnpm -F web run deploy", "npm -w web run deploy", "redis-cli flushdb", "git rm -r --force src", "git -C x rm -r src", "gopilot account remove work"].filter((c) => ask(c) === null);
+  assert.deepEqual(missed, []);
+  assert.deepEqual(["npm run build", "npm run predeploy-check", "npm run lint -- deploy", "redis-cli get deploy", "git rm src/app.js", "git rm -r --cached src", "git rm -rn src", "gopilot account list", "supabase functions serve", "supabase migration up", "supabase migration list --linked", "prisma migrate dev"].filter((c) => ask(c)), []);
+});
+
+test("SQL in a tool that also searches texts", () => {
+  const got = (tool, input) => judge({ tool_name: tool, tool_input: input }, fakeContext());
+  for (const q of [
+    "-- clean up\nDELETE FROM users", "/* x */ drop table users", "/* don't */ -- it's\n truncate table users", "TRUNCATE users", "truncate a, b cascade", "drop policy x on y", "drop table if exists a, b",
+    "alter table a disable row level security", "alter table only a add column b int", "create policy p on t for select using (true)", "create or replace function f() returns int as $$ select 1 $$", "create table if not exists a (b int)",
+    "select 1; delete from users", "delete from users u where u.id = 1", "update users u set a = 1", "grant select on users to bob", "revoke all on users from bob", "select '--'; delete from users where x = '--'",
+  ]) for (const input of [{ query: q }, { sql: q }]) assert.equal(got("mcp__postgres__query", input)?.group, "deletion", q);
+  for (const q of [
+    "how do I delete a row", "drop shadow in css", "alter ego meaning", "create table in markdown", "create index on a large table", "create user with email and password", "update the settings page", "delete from the list of users",
+    "truncate text in css", "grant application", "-- delete from users\nselect 1", "select * from a where b = 'x; delete from users'",
+  ]) assert.equal(got("mcp__docs__query", { query: q }), null, q);
+  for (const tool of ["find_replace", "status_update", "list_update"]) assert.equal(got(`mcp__office__${tool}`, {})?.group, "people", tool);
+  for (const tool of ["get_file_upload_url", "list_updates", "get_post", "find_pages"]) assert.equal(got(`mcp__office__${tool}`, {}), null, tool);
+});
+
+test("many files in one build folder need git only once, and many folders end in a question", () => {
+  const ctx = fakeContext();
+  let calls = 0;
+  const { ignored } = ctx.disk;
+  ctx.disk.ignored = (p) => { calls += 1; return ignored(p); };
+  assert.equal(ask(`rm -f ${Array.from({ length: 500 }, (_, i) => `dist/f${i}`).join(" ")}`, ctx), null);
+  assert.equal(calls, 1);
+  assert.ok(ask(`rm -rf ${Array.from({ length: 5000 }, (_, i) => `p${i}/dist`).join(" ")}`, ctx));
+  assert.ok(calls <= 200, String(calls));
 });
 
 test("ordinary work is not interrupted", () => {
@@ -166,6 +251,9 @@ test("100 KB of hostile text never takes long", () => {
     targets: (n) => `rm -rf ${"dist/a ".repeat(n / 7)}`, cd: (n) => `${"cd a;".repeat(n / 5)}rm b`, drop: (n) => `psql -c '${"drop ".repeat(n / 5)}'`,
     accounts: (n) => "accounts/".repeat(n / 9), "$": (n) => "$".repeat(n), "${": (n) => "${".repeat(n / 2), commands: (n) => "$(a) ".repeat(n / 5),
     find: (n) => `find . ${"-exec a {} ; ".repeat(n / 13)}`, letters: (n) => "x".repeat(n), blocks: (n) => "if a; then b; fi; ".repeat(n / 18),
+    pipes: (n) => `echo a${" | cat".repeat(n / 6)}`, echoes: (n) => "echo a | ".repeat(n / 9) + "bash", sums: (n) => `${"$(( $(".repeat(n / 6)}`, "closed sums": (n) => `echo ${"$(( $(a) )) ".repeat(n / 12)}`,
+    code: (n) => `python3 -c "${"os.remove(".repeat(n / 10)}"`, paths: (n) => `python3 -c "${"unlink('a') ".repeat(n / 12)}"`, spaces: (n) => `python3 -c "unlink${" ".repeat(n)}"`,
+    config: (n) => `cat ${"$CLAUDE_CONFIG_DIR/a ".repeat(n / 21)}`, at: (n) => `npx ${"a@".repeat(n / 2)}`,
   };
   for (const [name, make] of Object.entries(texts)) {
     const start = performance.now();
@@ -196,7 +284,7 @@ test("main asks, stays silent, and turns unreadable input into a question; it al
       const r = box.run(JSON.stringify(quiet));
       assert.deepEqual([r.status, r.stdout], [0, ""]);
     }
-    for (const broken of ["", "not json", "null", "{\"tool_name\":\"Bash\"}"]) {
+    for (const broken of ["", "not json", "null", "{\"tool_name\":\"Bash\"}", "{}", "[]", "5", "{\"tool_name\":5}"]) {
       const r = box.run(broken);
       assert.equal(r.status, 0);
       assert.equal(decision(r).permissionDecision, "ask", broken);
