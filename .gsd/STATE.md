@@ -1,7 +1,7 @@
 # GSD State
 
 **Active Milestone**: M002 - several Claude Code sessions side by side (see milestones/M002/M002-ROADMAP.md)
-**Phase**: executing (S01-S06 in parallel, branch `feat/sessions`)
+**Phase**: done, released with pull request 19 (S01-S06). Open: see "Not tested" in that pull request
 **Last Updated**: 2026-12-29
 
 Everything below is the history of M001.

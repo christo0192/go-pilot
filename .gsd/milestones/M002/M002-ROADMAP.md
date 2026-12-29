@@ -5,12 +5,12 @@ Linux (WSL) and Docker setup, with several accounts, nothing queued, and nothing
 
 | Slice | Scope | Status |
 |---|---|---|
-| S01 | Session records, launch, restore, Home screen | in progress |
-| S02 | Accounts, memory limits, doctor | in progress |
-| S03 | Asking first (rules and hook), workflow text, shorter instructions | in progress |
-| S04 | Install, update, Windows application, documentation | in progress |
-| S05 | End-to-end simulation (Linux, real WSL2, update) and CI | in progress |
-| S06 | The `gopilot-auto` skill: one task from request to report, for Claude Code, Codex and Pi | in progress |
+| S01 | Session records, launch, restore, Home screen | done |
+| S02 | Accounts, memory limits, doctor | done |
+| S03 | Asking first (rules and hook), workflow text, shorter instructions | done |
+| S04 | Install, update, Windows application, documentation | done |
+| S05 | End-to-end simulation (Linux, real WSL2, update) and CI | done |
+| S06 | The `gopilot-auto` skill: one task from request to report, for Claude Code, Codex and Pi | done |
 
 Merge order into `feat/sessions`: S02, S03, S04, S06, then S01, then S05. One pull request to `main`, because the
 updater follows every green main commit and must never deliver half of this.

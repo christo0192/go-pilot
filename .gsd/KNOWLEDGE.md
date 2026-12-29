@@ -151,3 +151,13 @@ doesn't validate names against PI_BUILTIN_TOOLS. Revisit if these surface at sca
 - `cancelled` jobs appear as `fail` in `gh pr checks`. Read the job's conclusion before you call a check red.
 - workflow_dispatch works only once the file is on the default branch. Use a draft pull request to start a new workflow.
 - Reading found the shutdown and lock problems; running the real programs on Linux found the import problem. Do both.
+- Git trusts a file's time only when the file is older than the index. A copied index gets a new time on Linux (Windows
+  keeps it), so a change of the same length in the same second was invisible. Give the copy the time of the original.
+- `npx tool@latest` is not `npx tool`. A check by program name must remove the version first.
+- cmd.exe cuts an argument at its first line break. Prompts for `.cmd` programs must be one line.
+- Let someone else review what you built yourself: the review of `gopilot-auto` found that "No, do not merge" was
+  accepted as a yes. All of its own tests were green.
+- Every push to a pull request restarts its checks. Collect fixes, push once, then wait.
+- A check that runs a command for someone else must read it the way the runner does: `check "a && b"` goes through a
+  shell, `check rm -rf x` works without the dashes. The safety check missed both.
+- An installer that stops half way must leave a mark. "Already current" compares commits, not results.

@@ -8,7 +8,7 @@
   {"file": "install.sh", "find": "install -m 0644 \"skills/gopilot-auto/$file\" \"$destination/$file\"", "replace": "true", "test": "scripts/installer.test.mjs"},
   {"file": "install.sh", "find": "      git config --file \"$inc\" core.autocrlf \"$value\"", "replace": "      git config --global core.autocrlf \"$value\"", "test": "scripts/installer.test.mjs"},
   {"file": "install.sh", "find": "info \"copied $key from Windows\"", "replace": "info \"copied $key from Windows: $value\"", "test": "scripts/installer.test.mjs"},
-  {"file": "install.sh", "find": "\"$(printf '%s' \"$value\" | sed 's/ /\\\\ /g')\"", "replace": "\"$value\"", "test": "scripts/installer.test.mjs"},
+  {"file": "install.sh", "find": "\"$(printf '%s' \"$value\" | sed 's|[^[:alnum:]/._-]|\\\\&|g')\"", "replace": "\"$value\"", "test": "scripts/installer.test.mjs"},
   {"file": "install.sh", "find": "  if [[ -e \"$inc\" ]]; then\n    info \"Windows folder", "replace": "  if false; then\n    info \"Windows folder", "test": "scripts/installer.test.mjs"},
   {"file": "install.sh", "find": "  else docker_not_available \"it could not be installed\"; fi", "replace": "  else die \"Docker install failed\"; fi", "test": "scripts/installer.test.mjs"},
   {"file": "install.sh", "find": "  ! grep -qE '^WORKHORSE_GATEWAY_KEY=.+' deploy/.env \\\n    || LC_ALL", "replace": "  LC_ALL", "test": "scripts/installer.test.mjs"},

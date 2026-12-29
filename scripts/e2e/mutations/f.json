@@ -130,5 +130,17 @@
     "find": "if (r.status !== 0) throw new Stop(`Git cannot read",
     "replace": "if (r.status !== 0) return null; if (false) throw new Stop(`Git cannot read",
     "test": "scripts/auto-skill.test.mjs::when Git cannot read"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "skip: (s) => Boolean(s.refused) || s.lane === \"small\"",
+    "replace": "skip: (s) => Boolean(s.refused)",
+    "test": "scripts/auto-skill.test.mjs"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "(?:do|does|did|ca|wo|is|are|was|were|has|have|had|should|would|could|must|need)n['’]?t",
+    "replace": "\\w+n['’]?t",
+    "test": "scripts/auto-skill.test.mjs"
   }
 ]

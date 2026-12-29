@@ -92,8 +92,8 @@ For each project:
    Go-pilot still asks before Claude deletes, publishes or sends something.
 4. Type: *"Read HANDOVER.md and go on."*
 
-Go-pilot may tell you that `node_modules` was installed by Windows. Then ask Claude: *"Install the packages
-again for Linux."*
+If a project complains about its packages, its `node_modules` folder was probably installed by Windows. Then
+ask Claude: *"Install the packages again for Linux."*
 
 ---
 
