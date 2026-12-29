@@ -204,7 +204,7 @@ PENDING="${XDG_STATE_HOME:-$HOME/.local/state}/gopilot/install-pending"
 missing_essentials() {
   local missing=()
   { grep -qF "$COMMAND_MARKER" "$HOME/.local/bin/gopilot" && "$HOME/.local/bin/gopilot" --help; } >/dev/null 2>&1 || missing+=("the gopilot command")
-  claude_is_current || missing+=("Claude Code ${CLAUDE_VERSION} or newer")
+  claude_is_current || missing+=("Claude Code ${CLAUDE_VERSION} or newer$(! have claude || printf ' (an older one is at %s; update or remove it)' "$(command -v claude)")")
   herdr_is_current || missing+=("Herdr ${HERDR_VERSION#v}")
   local IFS=,
   printf '%s' "${missing[*]-}" | sed 's/,/, /g'

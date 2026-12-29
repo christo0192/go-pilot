@@ -216,8 +216,9 @@ test("a false alarm needs no change in the code, only a reason", () => {
 });
 
 test("a change of the same length in the same second is still a change", () => {
-  // Git trusts a file's time only when the file is older than the index.
-  const p = project(), file = join(p.dir, "app.txt"), then = 1700000000; utimesSync(file, then, then); git(p.dir, "add", "-A"); toBuild(p);
+  // Git trusts a file's time only when the file is older than the index. It also looks at the time the system sets
+  // itself; without that the test does not depend on whether the clock reaches the next second in between.
+  const p = project(), file = join(p.dir, "app.txt"), then = 1700000000; git(p.dir, "config", "core.trustctime", "false"); utimesSync(file, then, then); git(p.dir, "add", "-A"); toBuild(p);
   p.change("two\n"); utimesSync(file, then, then); utimesSync(join(p.dir, ".git", "index"), then, then); p.ok("done", "built");
 });
 

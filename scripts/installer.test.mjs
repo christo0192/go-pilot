@@ -586,6 +586,17 @@ test("an installation without a part the sessions need is marked, fails, and is 
   }
 });
 
+test("an older Claude that starts instead of the new one is named with its place", { skip: noBash }, () => {
+  const { box, install, mark } = wholeInstall();
+  const older = join(box.home, ".local/bin/claude");
+  mkdirSync(dirname(older), { recursive: true });
+  writeFileSync(older, "#!/bin/sh\necho 2.1.215\n", { mode: 0o755 });
+  const r = install();
+  assert.notEqual(r.status, 0, r.stdout);
+  assert.equal(existsSync(mark), true);
+  assert.ok(r.stderr.includes(`an older one is at ${older}`), r.stderr);
+});
+
 test("a failed optional download never ends the installation and leaves no mark", { skip: noBash }, () => {
   const { box, install, mark } = wholeInstall();
   for (const args of [["--full"], ["--one-click"]]) {
@@ -663,9 +674,9 @@ test("after a rollback the next start does not install the same update again", {
   writeFileSync(config, JSON.stringify({ distro: "Ubuntu", linuxUser: "x", repoLinuxPath: "/x", repoWindowsPath: dir, updateChannel: "nightly", autoUpdate: true, autoStartVoice: false }));
   // A function named wsl.exe stands in for WSL: it accepts everything and succeeds.
   // It says which commit is active, and `newer` is how far that is past the marked one.
-  const act = (action, head = "a".repeat(40), newer = 0) => {
-    const r = powershell(`function Start-Process {}; function wsl.exe { $global:LASTEXITCODE = 0; if ($args -contains 'rev-parse') { $env:HEAD } elseif ($args -contains 'rev-list') { "0\`t$env:NEWER" } else { Write-Error 'why it stopped' } }; & (Join-Path $env:APP 'GoPilot.ps1') -Action ${action} -Silent`,
-      { APP: dir, LOCALAPPDATA: dir, HEAD: head, NEWER: String(newer) });
+  const act = (action, head = "a".repeat(40), newer = 0, code = 0) => {
+    const r = powershell(`function Start-Process {}; function wsl.exe { $global:LASTEXITCODE = 0; if ($args -contains 'rev-parse') { $env:HEAD } elseif ($args -contains 'rev-list') { "0\`t$env:NEWER" } else { $global:LASTEXITCODE = [int]$env:RC; Write-Error 'why it stopped' } }; & (Join-Path $env:APP 'GoPilot.ps1') -Action ${action} -Silent`,
+      { APP: dir, LOCALAPPDATA: dir, HEAD: head, NEWER: String(newer), RC: String(code) });
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(readFileSync(config, "utf8").replace(/^\uFEFF/, "")).autoUpdate;
   };
@@ -680,6 +691,10 @@ test("after a rollback the next start does not install the same update again", {
   assert.equal(act("Rollback"), false);
   assert.equal(act("Launch", "b".repeat(40), 3), true, "one click on Update is enough");
   assert.equal(existsSync(mark), false);
+
+  // 22: the older version is active, only one of its downloads did not work.
+  assert.equal(act("Rollback", undefined, 0, 22), false, "it is a rollback all the same");
+  assert.equal(existsSync(mark), true);
 });
 
 test("a line on the error stream does not make a good update look failed", { skip: noPowerShell }, () => {

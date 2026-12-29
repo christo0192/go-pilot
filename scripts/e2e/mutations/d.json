@@ -46,5 +46,6 @@
   {"file": "install.sh", "find": "  for try in 1 2 3; do", "replace": "  for try in 3; do", "test": "scripts/installer.test.mjs"},
   {"file": "install.sh", "find": "    add_todo \"Optional: run this again to add the Herdr skill.\"\n    return 0\n  fi\n  actual=", "replace": "    exit 1\n  fi\n  actual=", "test": "scripts/installer.test.mjs"},
   {"file": "desktop/windows/GoPilot.ps1", "find": "            Resume-AutoUpdate\n", "replace": "", "test": "scripts/installer.test.mjs"},
-  {"file": "desktop/windows/GoPilot.ps1", "find": "    # A remark on the error stream is not a failure; only the exit code counts.\n    $ErrorActionPreference = 'Continue'\n", "replace": "", "test": "scripts/installer.test.mjs"}
+  {"file": "desktop/windows/GoPilot.ps1", "find": "    # A remark on the error stream is not a failure; only the exit code counts.\n    $ErrorActionPreference = 'Continue'\n", "replace": "", "test": "scripts/installer.test.mjs"},
+  {"file": "desktop/windows/GoPilot.ps1", "find": "if ($code -in 0, 22) {", "replace": "if ($code -eq 0) {", "test": "scripts/installer.test.mjs"}
 ]

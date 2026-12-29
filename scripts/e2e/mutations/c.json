@@ -25,5 +25,6 @@
   { "file": "config/session-settings.json", "find": "_event prompt 2>/dev/null || true", "replace": "_event prompt", "test": "src/guard/guard.test.mjs" },
   { "file": "config/workflow.md", "find": "This session runs in Linux. Use bash;", "replace": "Use bash;", "test": "src/guard/guard.test.mjs" },
   { "file": "src/guard/commands.mjs", "find": "return at === words.length - 1 ? shell(rest[at]) : again(rest.slice(at));", "replace": "return again(rest.slice(at));", "test": "src/guard/guard.test.mjs" },
-  { "file": "src/guard/commands.mjs", "find": "if (AUTO_TEXT.has(word)) return null;", "replace": "", "test": "src/guard/guard.test.mjs" }
+  { "file": "src/guard/commands.mjs", "find": "if (AUTO_TEXT.has(word)) return null;", "replace": "", "test": "src/guard/guard.test.mjs" },
+  { "file": "src/guard/commands.mjs", "find": "if (own >= 0 && !loads && ", "replace": "if (own >= 0 && ", "test": "src/guard/guard.test.mjs" }
 ]
