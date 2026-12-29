@@ -9,11 +9,12 @@ const WSL_8GB = { totalMB: 7940, availableMB: 7273 };
 
 // Stands for systemctl and systemd-run of one user session. It keeps the
 // ceiling, refuses OOMPolicy when told to, and answers with the kernel's limit.
-function fakeSystemd({ max = null, tasks = 0, countsTasks = true, usedMB = 0, manager = true, oomPolicy = true, enforces = true, stubborn = false } = {}) {
+function fakeSystemd({ max = null, tasks = 0, countsTasks = true, usedMB = 0, manager = true, oomPolicy = true, enforces = true, stubborn = false, slowFirst = false } = {}) {
   const state = { max, tasks, usedMB, calls: [], alive: true };
   const done = (stdout = "", status = 0) => ({ status, stdout, stderr: "", missing: false, timedOut: false });
   const run = (command, args) => {
     state.calls.push([command, ...args].join(" "));
+    if (slowFirst && state.calls.filter((c) => c === state.calls.at(-1)).length === 1) return { ...done("", null), timedOut: true };
     if (!manager) return done("", 1);
     if (command === "systemd-run") {
       if (args.includes("OOMPolicy=continue") && !oomPolicy) return done("", 1);
@@ -102,6 +103,11 @@ test("OOMPolicy is left out where systemd refuses it", () => {
   const args = limitsWith({ oomPolicy: false }).limits.scopeArgs("s-a");
   assert.ok(args.includes("MemorySwapMax=0"));
   assert.ok(!args.includes("OOMPolicy=continue"));
+});
+
+test("a busy machine that answers late still gets limits", () => {
+  const args = limitsWith({ slowFirst: true }).limits.scopeArgs("s-a");
+  assert.ok(args.includes("MemoryMax=2382M") && args.includes("OOMPolicy=continue"));
 });
 
 test("no user session, no real limit, or no Linux: an empty answer and a plain reason", () => {

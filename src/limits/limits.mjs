@@ -45,7 +45,13 @@ export function createLimits({
     childEnv.XDG_RUNTIME_DIR ||= `/run/user/${uid}`;
     childEnv.DBUS_SESSION_BUS_ADDRESS ||= `unix:path=${childEnv.XDG_RUNTIME_DIR}/bus`;
   }
-  const systemctl = (args, timeoutMs = 5000) => run("systemctl", ["--user", ...args], { env: childEnv, timeoutMs });
+  // Too slow is not the same as "not possible": on a busy machine a wrong "no"
+  // here would start a session without any limit. So a slow answer gets a second try.
+  const patiently = (command, args, timeoutMs) => {
+    const first = run(command, args, { env: childEnv, timeoutMs });
+    return first.timedOut ? run(command, args, { env: childEnv, timeoutMs }) : first;
+  };
+  const systemctl = (args, timeoutMs = 5000) => patiently("systemctl", ["--user", ...args], timeoutMs);
 
   function memory() {
     if (readMemory) return readMemory();
@@ -81,11 +87,11 @@ export function createLimits({
   // Starts a tiny program in the slice and asks the kernel which limit it got.
   // systemd accepts a limit even where it cannot apply one, so asking is needed.
   function tryScope(extra) {
-    const result = run("systemd-run", [
+    const result = patiently("systemd-run", [
       "--user", "--scope", "-q", "--collect", `--slice=${SLICE}`,
       "-p", "MemoryMax=64M", "-p", "MemorySwapMax=0", ...extra,
       "sh", "-c", SHOW_OWN_LIMIT,
-    ], { env: childEnv, timeoutMs: 10000 });
+    ], 10000);
     return { started: result.status === 0, limited: result.stdout.trim() === String(64 * MB) };
   }
 
@@ -160,12 +166,14 @@ export function createLimits({
       const state = systemctl(["show", scope, "-p", "ActiveState"]);
       return state.status === 0 && !/^ActiveState=(inactive|failed)$/m.test(state.stdout);
     };
+    // Not repeated when it takes long: that means a program ignores it.
+    const stop = () => run("systemctl", ["--user", "stop", scope], { env: childEnv, timeoutMs: 5000 });
     if (!alive()) return true;
-    systemctl(["stop", scope], 5000);
+    stop();
     if (!alive()) return true;
     // A program that ignores the polite request would hold systemd for 90 s.
     systemctl(["kill", "--signal=SIGKILL", scope]);
-    systemctl(["stop", scope], 5000);
+    stop();
     return !alive();
   }
 

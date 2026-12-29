@@ -84,6 +84,7 @@ test("an existing Linux file is never changed", async () => {
   assert.equal(readFileSync(join(place.target, "skills/my skill/SKILL.md"), "utf8"), "mine too");
   assert.ok(place.there("skills/my skill/run.sh"));
   assert.match(text, /Copied 3 files\. Kept 2 files/);
+  assert.match(text, /Linux already had a CLAUDE\.md/);
 });
 
 test("links are not followed, on either side", async () => {

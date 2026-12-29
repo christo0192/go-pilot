@@ -7,6 +7,7 @@
   {"file": "src/limits/limits.mjs", "find": "limited: result.stdout.trim() === String(64 * MB) };", "replace": "limited: true };", "test": "src/limits/limits.test.mjs::an empty answer and a plain reason"},
   {"file": "src/limits/limits.mjs", "find": "return Math.min(wanted, ceilingMB);", "replace": "return wanted;", "test": "src/limits/limits.test.mjs::stays under the ceiling"},
   {"file": "src/limits/limits.mjs", "find": "systemctl([\"kill\", \"--signal=SIGKILL\", scope]);", "replace": "", "test": "src/limits/limits.test.mjs::kills what ignores a polite stop"},
+  {"file": "src/limits/limits.mjs", "find": "return first.timedOut ? run(command, args, { env: childEnv, timeoutMs }) : first;", "replace": "return first;", "test": "src/limits/limits.test.mjs::answers late still gets limits"},
   {"file": "deploy/docker-compose.yml", "find": "    mem_limit: 512m", "replace": "", "test": "src/limits/limits.test.mjs::database containers"},
   {"file": "src/accounts/accounts.mjs", "find": "const login = kind === \"year\" ? { env: { CLAUDE_CODE_OAUTH_TOKEN: \"PASTE-HERE\" } } : {};", "replace": "const login = {};", "test": "src/accounts/accounts.test.mjs::only harmless settings"},
   {"file": "src/accounts/accounts.mjs", "find": "Object.fromEntries(COPIED_SETTINGS.filter((key) => key in main).map((key) => [key, main[key]]))", "replace": "{ ...main }", "test": "src/accounts/accounts.test.mjs::only harmless settings"},

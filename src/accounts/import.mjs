@@ -162,8 +162,10 @@ export async function main(argv, {
       say("\nNothing was copied. To do it later: gopilot import");
       return 0;
     }
+    const ownMemory = entryAt(join(source, "CLAUDE.md")) && entryAt(join(target, "CLAUDE.md"));
     const done = copyFiles(source, target, { write: true });
     say(`\nCopied ${count(done.copied, "file")}.${done.kept > 0 ? ` Kept ${count(done.kept, "file")} that Linux already had.` : ""}`);
+    if (ownMemory) say("Linux already had a CLAUDE.md, so the one from Windows was not copied. If you want its rules too, add them to the Linux file yourself.");
     if (done.links > 0) say(`Left out: ${count(done.links, "link")} to another place on the disk.`);
     if (done.plugins > 0) say(`Left out: ${count(done.plugins, "plugin folder")}, because plugins can run programs by themselves.`);
     if (done.private > 0) say(`Left out: ${count(done.private, "file")} that may hold settings or a password.`);
