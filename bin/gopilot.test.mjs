@@ -104,6 +104,7 @@ test("the installed command is a link to this file, so it must be executable", {
 
 test("unknown commands are wrong use; an unknown hook word can never block a message", () => {
   assert.equal(run(["nonsense"]).status, 2);
-  assert.equal(run(["_event", "nonsense"]).status, 0);
+  const own = mkdtempSync(join(tmpdir(), "gopilot-cli-"));
+  assert.equal(run(["_event", "nonsense"], { HOME: own, XDG_STATE_HOME: own }).status, 0);
   assert.notEqual(run(["_later"]).status, 2);
 });
