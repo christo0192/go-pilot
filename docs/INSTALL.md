@@ -38,7 +38,7 @@ Setup checks this itself. With too little room it stops with one sentence and ch
    - Windows asks for permission. Choose **Yes**. A second window opens; setup runs there.
 3. If a yellow line says Windows is short of memory, close that window and do step 2 first.
 4. Setup asks for a **WORKHORSE_GATEWAY_KEY**. This is optional. **Press Enter to skip it.**
-5. Wait. @@TIME@@ Many lines of text go by; that is normal.
+5. Wait. About **10 minutes** on a normal PC, longer with slow internet. Many lines of text go by; that is normal.
 6. If Windows has to restart, choose **Yes**. Sign in again and setup goes on by itself. Choose **Yes** once
    more when Windows asks for permission.
 

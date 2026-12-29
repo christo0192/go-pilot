@@ -123,6 +123,7 @@ run_doctor() {
   chk "repo CLAUDE.md present"           '[ -f CLAUDE.md ]'
   chk "unit tests pass"                  'node scripts/run-tests.mjs unit'
   log "Doctor: $okc/$checks checks OK"
+  MEM0_STATUS="not checked here; optional"
   # Present only once the sessions code is installed; an older checkout has none.
   if have node && [[ -f src/doctor/cli.mjs ]] && grep -q 'doctor' bin/gopilot.mjs; then
     log "Sessions, accounts and memory"
@@ -1063,7 +1064,11 @@ final_report() {
   compose_v="$(docker compose version --short 2>/dev/null || echo 'absent')"
 
   printf '\n\033[1;32m========================================\033[0m\n'
-  printf '\033[1;32m ✅ Go-pilot ready\033[0m\n'
+  if [[ "$DOCTOR" == "1" && ${#TODOS[@]} -gt 0 ]]; then
+    printf '\033[1;33m Go-pilot needs attention: see TODO below\033[0m\n'
+  else
+    printf '\033[1;32m ✅ Go-pilot ready\033[0m\n'
+  fi
   printf '\033[1;32m========================================\033[0m\n'
   printf '  OS              : %s\n' "$OS"
   printf '  Node            : %s\n' "$node_v"
