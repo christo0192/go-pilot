@@ -121,14 +121,14 @@ try {
             }
         }
         'Doctor' {
-            $args = @(
+            $doctorArgs = @(
                 'wsl.exe', '-d', $Config.distro, '-u', $Config.linuxUser, '--exec',
-                'bash', '-lc', "cd '$($Config.repoLinuxPath)' && bash install.sh --doctor; printf '\nPress Enter to close...'; read"
+                'bash', "$($Config.repoLinuxPath)/scripts/oneclick-doctor.sh"
             )
             if (Get-Command wt.exe -ErrorAction SilentlyContinue) {
-                Start-Process wt.exe -ArgumentList $args | Out-Null
+                Start-Process wt.exe -ArgumentList $doctorArgs | Out-Null
             } else {
-                Start-Process wsl.exe -ArgumentList $args[1..($args.Count - 1)] | Out-Null
+                Start-Process wsl.exe -ArgumentList $doctorArgs[1..($doctorArgs.Count - 1)] | Out-Null
             }
         }
         'Voice' {

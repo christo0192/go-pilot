@@ -137,6 +137,8 @@ test("the Windows app never touches the Windows .claude folder and keeps session
   assert.match(app, /-u root --exec loginctl enable-linger \$LinuxUser/);
   // `--` hands the line to a Linux shell, which breaks paths with special characters.
   assert.doesNotMatch(launcher, /linuxUser -- |'--',/);
+  // Start-Process joins arguments without quotes, so nothing may need them.
+  assert.doesNotMatch(launcher, /'-lc'/);
 });
 
 test("voice paste is terminal-scoped and never submits Enter", () => {
@@ -418,6 +420,14 @@ appendFileSync(process.env.HOME + "/seen.log", "tests " + (process.env.CLAUDE_CO
 
   const seen = readFileSync(join(box.home, "seen.log"), "utf8").trim().split("\n");
   assert.equal(seen.length, 4);
+  if (process.platform === "linux") {
+    // Another update holds the lock for a second; ours must start after it.
+    spawnSync("bash", ["-c", `exec 8>>"$HOME/.local/state/gopilot/update.lock"; flock 8
+      (sleep 1; echo "other update done" >> "$HOME/seen.log") & exec 8>&-
+      bash "$1" --channel nightly --auto`, "two", join(repo, "scripts/gopilot-update.sh")], { env: { ...box.env, ORIGIN: origin } });
+    const later = readFileSync(join(box.home, "seen.log"), "utf8").trim().split("\n").slice(4);
+    assert.deepEqual(later.map((x) => x.split(" ")[0]), ["other", "tests", "install"]);
+  }
   for (const line of seen) assert.match(line, /^(tests|install) unset /);
   for (const line of seen.filter((x) => x.startsWith("tests"))) assert.match(line, /\.cache\/gopilot\/update\./);
   assert.equal(git(repo, "worktree", "list").split("\n").length, 1, "no worktree is left behind");

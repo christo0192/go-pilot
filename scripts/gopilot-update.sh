@@ -35,6 +35,11 @@ while (( $# > 0 )); do
 done
 
 mkdir -p "$STATE_HOME" "$CONFIG_HOME"
+# A second click on the icon while an update runs waits for it. (macOS has no flock.)
+if command -v flock >/dev/null 2>&1; then
+  exec 9>>"$STATE_HOME/update.lock"
+  flock -w 1200 9 || die 'another update is still running; try again in a few minutes' 25
+fi
 if [[ -z "$CHANNEL" ]]; then
   CHANNEL="$(cat "$CHANNEL_FILE" 2>/dev/null || printf stable)"
 fi
