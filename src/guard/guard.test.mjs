@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { CASES, FIXTURE } from "./cases.mjs";
-import { contextFor, judge, loadRules } from "./guard.mjs";
+import { SHELL_TOOLS, contextFor, judge, loadRules } from "./guard.mjs";
 import { renderSettings, workflowPath } from "./settings.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -229,7 +229,8 @@ test("the rendered settings hold exactly the agreed hook commands", () => {
     }
     assert.equal(settings.hooks.Notification[0].matcher, "permission_prompt");
     const guard = settings.hooks.PreToolUse[0];
-    assert.equal(guard.matcher, "Bash|PowerShell|mcp__.*");
+    assert.equal(guard.matcher, "Bash|PowerShell|Monitor|mcp__.*");
+    for (const tool of [...SHELL_TOOLS, "mcp__office__share_file"]) assert.match(tool, new RegExp(`^(?:${guard.matcher})$`));
     assert.equal(guard.hooks[0].onFailure, "block");
     assert.ok(guard.hooks[0].command.startsWith(`"$HOME/.local/bin/gopilot" _guard 2>/dev/null || printf '%s' '`));
     assert.ok(settings.permissions.deny.includes("Read(~/.local/share/gopilot/accounts/*/settings.json)"));

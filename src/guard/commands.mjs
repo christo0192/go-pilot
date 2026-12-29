@@ -13,7 +13,8 @@ const POWERSHELLS = new Set(["powershell", "pwsh"]);
 const INTERPRETERS = new Set(["python", "python3", "node", "ruby", "perl", "php", "deno", "bun"]);
 const DATABASES = new Set(["psql", "mysql", "mariadb", "sqlite3", "duckdb", "sqlcmd", "bq", "clickhouse-client", "supabase", "prisma", "wrangler"]);
 const SQL = /\b(?:drop\s+(?:table|database|schema|view|column|index|type|function|role|user|policy|trigger|materialized)|truncate\s+(?:table\b|["\w])|delete\s+from)\b/i;
-const LISTED = /(?:^|[^\w.-])(rm|rmdir|unlink|shred|rimraf|remove-item|del|git|gh|npm|curl|wget|psql|terraform|kubectl|supabase|vercel|fly|flyctl|docker)(?![\w.-])/i;
+const CODE_DELETES = /\b(?:rmtree|rmSync|rimraf)\s*\(|\bfs\w{0,20}(?:\.promises)?\.rm\s*\(/;
+const LISTED = /(?:^|[^\w.-])(rm|rmdir|unlink|shred|rimraf|remove-item|del|git|gh|npm|curl|wget|psql|terraform|kubectl|supabase|vercel|fly|flyctl|docker|bq|gsutil|gcloud|aws|prisma|dropdb|wrangler|rsync|wsl)(?![\w.-])/i;
 const SECRETS = /\.credentials\.json|accounts\/[^\s/]{1,64}\/settings\.json/;
 
 // Programs that start another program: which of their options take a value,
@@ -270,7 +271,7 @@ class Walk {
     }
     if (name === "herdr") { // herdr pane run <pane> <command>
       const at = words.indexOf("run");
-      return at > 0 && words[at - 1] === "pane" ? shell(rest.slice(at + 2).join(" "), { cwds: [null] }) : null;
+      if (at > 0 && words[at - 1] === "pane") return shell(rest.slice(at + 2).join(" "), { cwds: [null] });
     }
     if (name === "watch") return shell(rest.slice(afterOptions(words, "-n --interval")).join(" "));
     if (name === "flock") {
@@ -306,8 +307,12 @@ class Walk {
     if ((DATABASES.has(name) || INTERPRETERS.has(name)) && SQL.test([...words, ...io.feed].join("\n"))) {
       return deletion("deletes data from a database (DROP, TRUNCATE or DELETE)");
     }
+    if (INTERPRETERS.has(name) && (io.feed.length || words.some((w) => /^(-c|-e|-p|-pe|--eval|--print)$/.test(w))) && CODE_DELETES.test([...words, ...io.feed].join("\n"))) {
+      return deletion("runs a piece of code that deletes files or folders. Go-pilot cannot tell which ones");
+    }
     const flagged = (flags) => words.some((w) => flags.some((f) => w === f || w.startsWith(`${f}=`)));
     const rule = this.ctx.rules.commands.find((r) => r.cmd.split("|").includes(name) && hasWords(words, r.words)
+      && (!r.anywhere || words.some((w) => r.anywhere.includes(w))) && (!r.mentions || words.some((w) => w.includes(r.mentions)))
       && (!r.flags || flagged(r.flags)) && !(r.unless && flagged(r.unless)));
     return rule && !words.includes("--help") ? { group: rule.group, reason: rule.says } : null;
   }

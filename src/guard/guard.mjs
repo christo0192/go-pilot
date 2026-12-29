@@ -1,7 +1,8 @@
 // The safety check that runs before every shell command and every tool of a
 // connected service. It asks the owner first when something could be lost,
-// go live, or reach other people. It is a seat belt, not a wall: a script file
-// that deletes things is not recognised.
+// go live, or reach other people. It is a seat belt, not a wall. Known and accepted:
+// it does not see what a script file does, "curl ... | bash", or a file that is
+// overwritten ("> file", truncate, cp /dev/null file).
 import { readFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -13,7 +14,7 @@ import { realDisk } from "./paths.mjs";
 const RULES = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "config", "guard.json");
 export const loadRules = () => JSON.parse(readFileSync(RULES, "utf8"));
 
-const SHELL_TOOLS = new Set(["Bash", "PowerShell", "Monitor"]);
+export const SHELL_TOOLS = new Set(["Bash", "PowerShell", "Monitor"]);
 const COULD_NOT_READ = "Go-pilot's safety check could not read this. Look at it yourself before you allow it.";
 
 export function contextFor(input, env = process.env) {

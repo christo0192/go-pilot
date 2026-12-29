@@ -17,7 +17,7 @@
     "SessionEnd": [{ "hooks": [{ "type": "command", "timeout": 10, "command": "\"$HOME/.local/bin/gopilot\" _event end 2>/dev/null || true" }] }],
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|mcp__.*",
+        "matcher": "Bash|PowerShell|Monitor|mcp__.*",
         "hooks": [
           {
             "type": "command",
