@@ -157,9 +157,27 @@
  },
  {
   "file": "src/sessions/actions.mjs",
-  "find": "return withLock(`launch-${name}`, async () => {\n      if (running(name)) return { status: \"running\" };",
-  "replace": "return (async (_, run) => run())(0, async () => {\n      if (running(name)) return { status: \"running\" };",
+  "find": "return withLock(`launch-${name}`, async () => {\n      if (await stillOpen(name)) return { status: \"running\" };",
+  "replace": "return (async (_, run) => run())(0, async () => {\n      if (await stillOpen(name)) return { status: \"running\" };",
   "test": "src/sessions/actions.test.mjs"
+ },
+ {
+  "file": "src/sessions/actions.mjs",
+  "find": "if (working(name) || Date.now() >= until) return true;",
+  "replace": "return true;",
+  "test": "src/sessions/actions.test.mjs"
+ },
+ {
+  "file": "src/sessions/actions.mjs",
+  "find": "if (working(name) || ",
+  "replace": "if (",
+  "test": "src/sessions/actions.test.mjs"
+ },
+ {
+  "file": "src/sessions/plan.mjs",
+  "find": "line.includes(` --name ${name} `)",
+  "replace": "true",
+  "test": "src/sessions/plan.test.mjs"
  },
  {
   "file": "src/sessions/actions.mjs",
