@@ -21,7 +21,7 @@ export function fakeAccounts(home, names = ["work", "main"]) {
   const projectsDir = join(home, "claude-projects");
   return {
     projectsDir,
-    listAccounts: () => names.map((name) => ({ name })),
+    listAccounts: () => names.map((name) => ({ name, signedIn: true })),
     resolveAccount(name = names[0]) {
       if (!names.includes(name)) throw Object.assign(new Error("no such account"), { code: "NO_ACCOUNT" });
       return { name, configDir: name === "main" ? null : join(home, "accounts", name), projectsDir };

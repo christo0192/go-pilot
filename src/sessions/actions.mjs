@@ -118,7 +118,7 @@ export function createActions(deps = {}) {
       const folder = toFolder(typed);
       if (!folder || !isFolder(folder)) return result(4, `This folder was not found: ${folder ?? typed}\nCheck the path. You can paste one from Windows, such as C:\\Projects\\Shop`);
       const accounts = await accountsPart();
-      if ((await accounts.listAccounts()).length === 0) return result(4, "No Claude account is signed in yet. Press a in Home, or run: gopilot account add work");
+      if (!(await accounts.listAccounts()).some((entry) => entry.signedIn)) return result(4, "No Claude account is signed in yet. Press a in Home, or run: gopilot account add work");
       let chosen;
       try { chosen = await accounts.resolveAccount(account); }
       catch { return result(3, `There is no account called "${account ?? "default"}". To see yours, run: gopilot account list`); }

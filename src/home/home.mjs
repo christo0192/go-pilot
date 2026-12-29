@@ -11,7 +11,7 @@ import { ROOT } from "../sessions/paths.mjs";
 import { FIRST_START, clean, render } from "./view.mjs";
 
 const REDRAW_MS = 3000;
-const ACCOUNTS_MS = 60_000;
+const ACCOUNTS_MS = 600_000; // asking Claude about the login starts Claude
 const WINDOWS_MS = 300_000; // each look starts PowerShell on a PC that may be short of memory
 const RESTART = 75;
 const BIN = join(ROOT, "bin", "gopilot.mjs");
@@ -186,8 +186,8 @@ export async function main() {
   async function readAccounts() {
     try {
       const all = accounts ? await accounts.listAccounts() : [];
-      names = all.map((account) => account.name);
-      state.noAccount = all.length === 0;
+      names = all.filter((account) => account.signedIn).map((account) => account.name);
+      state.noAccount = names.length === 0;
       warnings = accounts ? await accounts.accountWarnings() : ["The accounts part is missing. Run the Go-pilot setup again."];
     } catch { warnings = ["The accounts could not be read. Run: gopilot doctor"]; }
     try { state.canImport = Boolean(importer && await importer.importAvailable()); } catch { state.canImport = false; }

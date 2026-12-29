@@ -48,8 +48,8 @@ export async function preflight(rec, { accounts } = {}) {
   }
   accounts ??= await needPart("accounts");
   let account;
-  try { account = await accounts.resolveAccount(rec.account); } catch {
-    return { ok: false, why: "account", text: `The account "${rec.account}" of "${rec.name}" is not there any more. The conversation is kept.\nTo go on with another account, run: gopilot move ${rec.name} <account>` };
+  try { account = await accounts.resolveAccount(rec.account); } catch (err) {
+    return { ok: false, why: "account", text: `"${rec.name}" was not opened, because its account "${rec.account}" cannot be used. ${err.message}\nThe conversation is kept. To go on with another account, run: gopilot move ${rec.name} <account>` };
   }
   const found = hasConversation(account.projectsDir, rec.conversation);
   if (!found && rec.turns > 0) {
