@@ -153,6 +153,7 @@ First try **Start > Go-pilot > Go-pilot Doctor**. It changes nothing and lists w
 | `conversation not found` | The saved conversation is gone, so the session was not opened. To start a new one in the same folder, press **n** in Home. |
 | `folder not found` | The project folder was moved, renamed or deleted. Open the session: it says what to do. |
 | Windows is slow or short of memory | Close Claude Code and other large programs in Windows. Go-pilot Doctor shows the numbers and what you can change. |
+| "The last update is not finished" | A download did not work. Go-pilot still works. Check the internet connection, then choose **Start > Go-pilot > Update Go-pilot**. |
 | It worked before an update | **Start > Go-pilot > Rollback Go-pilot** goes back one version and stops automatic updates. **Update Go-pilot** switches them on again. |
 
 Still stuck? Copy the last ten lines of the setup window into a new

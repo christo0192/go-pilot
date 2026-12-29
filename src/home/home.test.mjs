@@ -132,3 +132,14 @@ test("the real screen survives a damaged record, a narrow window and no colour",
   assert.match(done.stdout, /cannot be read/);
   assert.doesNotMatch(done.stdout + done.stderr, /\x1b|at file:/);
 });
+
+test("an update that was cut off is on the screen until it is finished", () => {
+  const screen = () => spawnSync(process.execPath, [resolve(import.meta.dirname, "../../bin/gopilot.mjs"), "home"], {
+    encoding: "utf8", timeout: 60_000, env: { ...process.env, TERM: "dumb", COLUMNS: "100" },
+  }).stdout;
+  const mark = join(sessionsDir(), "..", "install-pending");
+  mkdirSync(sessionsDir(), { recursive: true });
+  assert.doesNotMatch(screen(), /not finished/);
+  writeFileSync(mark, "");
+  assert.match(screen(), /last update is not finished\. Choose "Update Go-pilot"/);
+});
