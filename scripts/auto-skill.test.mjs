@@ -150,7 +150,7 @@ test("one run per folder, its files stay out of Git, and a finished one makes ro
 });
 
 test("a worktree uses the run of the main folder, or its own", () => {
-  const p = project(); toBuild(p); const tree = join(p.dir, "..", "tree two"); git(p.dir, "worktree", "add", "-q", tree);
+  const p = project(); toBuild(p); const tree = join(p.dir, "..", "tree two"); git(p.dir, "worktree", "add", "-q", "-b", "other", tree);
   writeFileSync(join(tree, "app.txt"), "two\n"); const at = (...a) => p.auto(a, { cwd: tree });
   assert.equal(at("done", "built here").code, 0); at("done", "--by", "agent", "tests"); assert.equal(at(...PASS).code, 0);
   assert.equal(p.auto(["done", "used it"]).code, 0, "the check belongs to the worktree, wherever the next command is run");
