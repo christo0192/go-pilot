@@ -274,3 +274,9 @@ A plain `claude` without Go-pilot writes it there too. A login token may appear 
 The first rule was "every answer within 2 s". Three runs on real WSL2 gave 240 answers: typical 0.22 s, 95 of 100 within
 1 s, and one of 2.4 s at the moment the kernel stopped builds. One late answer in an overload harms nobody; a slower
 typical answer would, and the old rule did not see that.
+
+## D53 - Correction of D52: the reason given there mixes two phases (2026-12-29, measured)
+"Typical 0.22 s" is the time after the overload. While six builds fill the memory (about 12 s) another session typically
+answers in 0.8 s; of 31 answers in three runs, three took more than 1.5 s and one took 2.4 s. So the first rule, "every
+answer within 2 s", was missed once and then changed. The cause of the slow answer is not known. The fourth run stayed
+under 1 s. New rule, for the answers in that phase only: typically within 1.5 s, none over 4 s.

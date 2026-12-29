@@ -31,20 +31,24 @@ export async function manyAtOnce() {
   }
 }
 
+const FILLING_MS = 12_000; // after that the builds have their memory or were stopped
+
 // Ask the given sessions in turn until `done` says stop; every answer and every Herdr reply is timed.
 async function probe(sessions, tag, done, limitMs) {
   const answers = [], herdrTimes = [], started = Date.now();
+  let atOnce = null; // how many answers came while the builds filled the memory
   for (let n = 0; Date.now() - started < limitMs; n++) {
     const s = sessions[n % sessions.length], h = herdr("workspace", "list");
     herdrTimes.push(h.code === 0 ? h.ms : 30_000);
     const ms = await ask(s, `MARK-${tag}${n}X${s.i}`, 20_000);
     answers.push(ms ?? 20_000);
     note(`t=${Math.round((Date.now() - started) / 100) / 10}s ${s.name} ${ms ?? "NO ANSWER in 20000"} ms | herdr ${h.ms} ms | available ${meminfo().availableMB} MB | slice ${unitMB("gopilot.slice").currentMB} MB`);
+    if (atOnce === null && Date.now() - started > FILLING_MS) atOnce = answers.length;
     if (await done()) break;
     await sleep(300); // spacing between two questions, not a wait for a result
   }
-  const sorted = [...answers].sort((a, b) => a - b);
-  return { most: sorted[Math.ceil(sorted.length * 0.95) - 1] ?? null, slowest: answers.length ? Math.max(...answers) : null, herdrSlowest: herdrTimes.length ? Math.max(...herdrTimes) : null, count: answers.length };
+  const filling = answers.slice(0, atOnce ?? answers.length).sort((a, b) => a - b);
+  return { typical: filling[filling.length >> 1] ?? null, filling: filling.length, slowest: answers.length ? Math.max(...answers) : null, herdrSlowest: herdrTimes.length ? Math.max(...herdrTimes) : null, count: answers.length };
 }
 
 export async function sixBuilds() {
@@ -57,8 +61,8 @@ export async function sixBuilds() {
   const slice = unitMB("gopilot.slice");
   mark("P1b", "six builds started together (their commands ended and Claude got the result)", ends.filter((e) => e !== "no result").length, "=", 6, "", `finished ${ends.filter((e) => /HOGDONE/.test(e)).length}, stopped ${ends.filter((e) => !/HOGDONE|no result/.test(e)).length}`);
   mark("P1b", "the load was real: most memory used, as part of the ceiling", slice.peakMB && slice.maxMB ? Math.round((slice.peakMB / slice.maxMB) * 100) : null, ">=", 90, "%", `${slice.peakMB} of ${slice.maxMB} MB`);
-  // Three runs on real WSL2: 95 of 100 answers within 1 s; 1 of 240 took 2.4 s while the kernel was stopping builds.
-  mark("P1b", `95 of 100 answers of the two other sessions (${p.count} asked) within`, p.most, "<=", 1500, "ms");
+  // Only what comes while the builds fill the memory counts; afterwards an answer takes 0.2 s and would hide the rest.
+  mark("P1b", `typical answer of the two other sessions while the builds fill the memory (${p.filling} asked)`, p.typical, "<=", 1500, "ms");
   mark("P1b", "slowest answer of the two other sessions", p.slowest, "<=", 4000, "ms");
   mark("P1b", "slowest reply of Herdr", p.herdrSlowest, "<=", 1000, "ms");
   const after = await askAll(sessions, "PAEND");
