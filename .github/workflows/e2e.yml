@@ -64,9 +64,13 @@ jobs:
         with: { name: "sessions-e2e-${{ matrix.part }}", path: evidence, retention-days: 14 }
 
   mutations:
-    name: tests notice a removed feature
-    runs-on: ubuntu-latest
+    name: tests notice a removed feature (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0, persist-credentials: false }
