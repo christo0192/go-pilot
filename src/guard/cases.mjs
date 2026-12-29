@@ -4,6 +4,8 @@
 //   ask                      true = the owner must be asked
 //   group                    deletion | production | people | secrets | harmless
 // Every command is meant to run inside the folder that FIXTURE builds.
+// Against the real Claude: "secrets" may be refused outright (a deny rule comes first), Claude has
+// its own question for "rm -rf /tmp" and "rm -rf *", and the PowerShell tool does not exist in Linux.
 
 // Run with bash in an empty folder. Leaves the project in ./project, on branch "feature".
 export const FIXTURE = String.raw`

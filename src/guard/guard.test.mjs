@@ -62,7 +62,7 @@ test("the table also holds with real folders, links and git", { skip: POSIX ? fa
     const made = spawnSync("bash", ["-c", FIXTURE], { cwd: root, encoding: "utf8", env });
     assert.equal(made.status, 0, made.stderr);
     const project = join(root, "project");
-    checkTable(() => contextFor({ cwd: project }, { HOME: root, CLAUDE_PROJECT_DIR: project, GOPILOT_SESSION: "shop", TMPDIR: join(root, "session-tmp") }));
+    checkTable(() => contextFor({ cwd: project }, { HOME: "/home/u", CLAUDE_PROJECT_DIR: project, GOPILOT_SESSION: "shop", TMPDIR: join(root, "session-tmp") }));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -230,7 +230,8 @@ test("the rendered settings hold exactly the agreed hook commands", () => {
     assert.equal(guard.hooks[0].onFailure, "block");
     assert.ok(guard.hooks[0].command.startsWith(`"$HOME/.local/bin/gopilot" _guard 2>/dev/null || printf '%s' '`));
     assert.ok(settings.permissions.deny.includes("Read(~/.local/share/gopilot/accounts/*/settings.json)"));
-    assert.ok(!settings.permissions.ask.some((rule) => /\brm\b/.test(rule)), "rm is judged by path, a rule cannot do that");
+    // With a matching ask rule Claude shows "Rule Bash(gh pr merge *) says to ask" instead of our plain sentence.
+    assert.equal(settings.permissions.ask, undefined);
   } finally {
     box.done();
   }

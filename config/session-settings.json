@@ -1,31 +1,6 @@
 {
   "cleanupPeriodDays": 365,
   "permissions": {
-    "ask": [
-      "Bash(git push --force *)",
-      "Bash(git push -f *)",
-      "Bash(git push origin main)",
-      "Bash(git push origin master)",
-      "Bash(git push origin production)",
-      "Bash(git push origin release)",
-      "Bash(gh pr merge *)",
-      "Bash(gh release create *)",
-      "Bash(gh release delete *)",
-      "Bash(gh release edit *)",
-      "Bash(gh release upload *)",
-      "Bash(gh workflow run *)",
-      "Bash(gh pr comment *)",
-      "Bash(gh issue comment *)",
-      "Bash(npm publish *)",
-      "Bash(fly deploy *)",
-      "Bash(vercel --prod *)",
-      "Bash(supabase db push *)",
-      "Bash(supabase db reset *)",
-      "Bash(terraform apply *)",
-      "Bash(terraform destroy *)",
-      "Bash(kubectl apply *)",
-      "Bash(kubectl delete *)"
-    ],
     "deny": [
       "Read(~/.local/share/gopilot/accounts/*/settings.json)",
       "Read(//**/.credentials.json)"
