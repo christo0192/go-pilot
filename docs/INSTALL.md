@@ -60,7 +60,7 @@ runs in Linux and has its own login.
 This login lasts **one year**. Go-pilot warns you 30 days before it ends.
 
 > **What the one-year login cannot do:** it has no claude.ai connectors (Slack, Gmail, Drive, Notion and so
-> on) and no Remote Control. If you need those, add an account with the normal login instead:
+> on) and no Remote Control. If you need those, add an account with Claude's own login instead:
 > `gopilot account add <name> --normal`. That one lasts about 30 days.
 
 Treat the token like a password. Never send it to anybody. Go-pilot does not read, copy or send it.
@@ -88,7 +88,8 @@ For each project:
    `C:\My Projects\Shop`.
 3. Claude asks **"Do you trust the files in this folder?"** The marked answer is *No, exit*. Use the arrow
    keys to go to **Yes**, then press Enter. A new account may first show a colour theme and a safety page;
-   press Enter there.
+   press Enter there. Later Claude may ask whether *auto mode* should be your default. Both answers are fine:
+   Go-pilot still asks before Claude deletes, publishes or sends something.
 4. Type: *"Read HANDOVER.md and go on."*
 
 Go-pilot may tell you that `node_modules` was installed by Windows. Then ask Claude: *"Install the packages
@@ -102,18 +103,27 @@ Open **Go-pilot** from the Start menu. Home shows all your sessions:
 
 ```
 Go-pilot            Linux memory: 6.9 of 7.8 GB free
- 1  shop-site       main   working
- 2  call-reports    work   needs you
- 3  hiring-app      work   was cut off: open it and say "continue"
- n new   o open   c close   m move to another account   a accounts   p Pi   ? help
+ 1  web-shop        main   working
+!2  photo-blog      work   needs you
+!3  tax-tool        work   was cut off: open it and say "continue"
+ n new  o open  c close  m move to another account  a accounts  p Pi  ? help
 ```
 
+- To open a session, press its number. **!** in front of the number means: look at this one.
 - **needs you**: Claude has a question. Open the session and answer it.
+- **ready**: Claude has finished and waits for your next message.
 - **was cut off**: Claude was stopped in the middle of an answer. Open the session and type `continue`.
   Go-pilot never goes on by itself.
-- Closing the Go-pilot window does **not** stop your sessions. To stop one, press **c** in Home. Its
-  conversation is kept.
+- Closing the Go-pilot window does **not** stop your sessions. To stop one, press **c** in Home. If
+  it is still working, Home asks first. Its conversation is kept.
+- **stopped, used too much memory**: open the session again; the conversation is still there.
 - The first start after an update can take a few minutes before a window appears. Wait; do not click again.
+
+**Give Claude a whole task**
+
+Type `/gopilot-auto` and then your task, for example `/gopilot-auto add a search field to the shop`. Claude
+works through it step by step without you typing "go on", asks before anything goes live, and ends with a
+report. [More about it](gopilot-auto.md)
 
 **Good to know**
 
@@ -140,7 +150,8 @@ First try **Start > Go-pilot > Go-pilot Doctor**. It changes nothing and lists w
 | `WSL command failed` or `FATAL` | Open `setup.cmd` again; most of these are a short loss of internet. If it stops at the same point twice, restart Windows once and try again. |
 | A yellow line about **Docker** or **Mem0** | Nothing to do. They are only for an optional memory add-on. Your sessions work without them. |
 | Go-pilot says you are not signed in | Press **a** in Home and do step 4 again. A wrong token only shows at your first message. |
-| `conversation not found` | The saved conversation is gone. Home offers to start a new one in the same folder. |
+| `conversation not found` | The saved conversation is gone, so the session was not opened. To start a new one in the same folder, press **n** in Home. |
+| `folder not found` | The project folder was moved, renamed or deleted. Open the session: it says what to do. |
 | Windows is slow or short of memory | Close Claude Code and other large programs in Windows. Go-pilot Doctor shows the numbers and what you can change. |
 | It worked before an update | **Start > Go-pilot > Rollback Go-pilot** goes back one version and stops automatic updates. **Update Go-pilot** switches them on again. |
 

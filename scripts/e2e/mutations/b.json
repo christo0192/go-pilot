@@ -24,7 +24,7 @@
   {"file": "src/accounts/import.mjs", "find": "if (entry.isSymbolicLink()) result.links += 1;", "replace": "if (false) result.links += 1;", "test": "src/accounts/import.test.mjs::links are not followed"},
   {"file": "src/accounts/import.mjs", "find": "else if (PRIVATE.test(entry.name)) result.private += 1;", "replace": "", "test": "src/accounts/import.test.mjs::never settings, logins"},
   {"file": "src/accounts/import.mjs", "find": "if (entryAt(to)) { result.kept += 1; return; }", "replace": "if (entryAt(to)) unlinkSync(to);", "test": "src/accounts/import.test.mjs::existing Linux file is never changed"},
-  {"file": "src/accounts/import.mjs", "find": "if (PLUGIN.some((mark) => entryAt(join(from, mark)))) { result.plugins += 1; return; }", "replace": "", "test": "src/accounts/import.test.mjs::never settings, logins"},
+  {"file": "src/accounts/import.mjs", "find": "if (startsByItself(from, true)) { result.plugins += 1; return; }", "replace": "", "test": "src/accounts/import.test.mjs::never settings, logins"},
   {"file": "src/accounts/import.mjs", "find": "if (!isYes(await ask(\"Copy them? Type yes or no: \"))) {", "replace": "if ((await ask(\"Copy them? \")) === \"never\") {", "test": "src/accounts/import.test.mjs::after a yes, and only then"},
   {"file": "src/doctor/checks.mjs", "find": "if (olderThan(version, CLAUDE_MINIMUM)) {", "replace": "if (false) {", "test": "src/doctor/doctor.test.mjs::an old Claude fails"},
   {"file": "src/doctor/checks.mjs", "find": "delete own.GOPILOT_SESSION;", "replace": "", "test": "src/doctor/doctor.test.mjs::without touching a session"},

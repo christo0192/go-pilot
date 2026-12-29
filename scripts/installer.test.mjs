@@ -306,9 +306,9 @@ test("the gopilot-auto skill reaches Claude, Codex and Pi and leaves other files
 
 // Stand-in for Git for Windows: answers like git.exe does, with Windows line ends.
 const windowsGit = 'case "$3" in user.name) printf "Zoë Example\\r\\n";; user.email) printf "zoe@example.invalid\\r\\n";; core.autocrlf) printf "true\\r\\n";; *) exit 1;; esac';
-function windowsBox() {
+function windowsBox(folder = "Program Files/Git") {
   const box = sandbox();
-  const git = join(box.home, "Program Files/Git");
+  const git = join(box.home, folder);
   writeStub(join(git, "cmd/git.exe"), windowsGit);
   writeStub(join(git, "mingw64/bin/git-credential-manager.exe"), "echo manager");
   box.env.PATH = `${join(git, "cmd")}:${box.env.PATH}`;
@@ -329,6 +329,16 @@ test("missing git settings come from Windows, line endings only for /mnt/, nothi
   assert.equal(inc("core.autocrlf"), "true");
   const helper = spawnSync("bash", ["-c", inc("credential.helper")], { encoding: "utf8" });
   assert.equal(helper.stdout.trim(), "manager", `git runs the helper through a shell: ${helper.stderr}`);
+});
+
+test("the Windows sign-in helper runs from a folder with any legal name", { skip: wslOnly }, () => {
+  const box = windowsBox("Program Files (x86)/Zoë's & Co $HOME;/Git");
+  assert.equal(installSh(box, "OS=wsl; ensure_windows_git_settings").status, 0);
+  const inc = join(box.home, ".config/gopilot/git-windows.inc");
+  const value = spawnSync("git", ["config", "--file", inc, "credential.helper"], { encoding: "utf8" }).stdout.trim();
+  // Git starts it with sh, which is not bash on Ubuntu.
+  const helper = spawnSync("sh", ["-c", value], { encoding: "utf8" });
+  assert.equal(helper.stdout.trim(), "manager", helper.stderr);
 });
 
 test("git settings the user already has stay as they are", { skip: wslOnly }, () => {

@@ -13,10 +13,32 @@ const FOLDERS = ["skills", "agents", "commands"];
 const FILES = ["CLAUDE.md"];
 const IGNORED = new Set([".git", "node_modules"]);
 // Names that hold settings, logins or keys, wherever they sit in a skill.
-const PRIVATE = /^(?:\.claude\.json|\.?credentials.*|settings(?:\.local)?\.json|\.env(?!\.example$)(?:\..*)?|\.netrc|\.npmrc|id_[a-z0-9]+|.*\.(?:pem|key|p12|pfx))$/i;
+const PRIVATE = new RegExp(`^(?:${[
+  "\\.claude\\.json", "\\.mcp\\.json", "settings(?:\\.local)?\\.json",
+  "\\.?credentials.*", "\\.git-credentials", ".*credentials?\\.json", "client_secret.*\\.json", "service[-_]?account.*\\.json", "(?:secrets?|token)\\.json",
+  "\\.env(?!\\.example$)(?:\\..*)?", ".+\\.env", "\\.netrc", "\\.npmrc", "\\.pypirc", "id_[a-z0-9]+", ".*\\.(?:pem|key|p12|pfx|ppk)",
+].join("|")})$`, "i");
 // A folder with one of these is a plugin or starts hooks by itself.
 const PLUGIN = [".claude-plugin", join("hooks", "hooks.json")];
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
+
+// A skill, agent or command can name hooks or servers in its header; Claude then starts them.
+function startsPrograms(file) {
+  const source = openSync(file, constants.O_RDONLY | NOFOLLOW);
+  try {
+    const block = Buffer.alloc(64 * 1024);
+    const text = block.toString("utf8", 0, readSync(source, block, 0, block.length, 0)).replace(/^\uFEFF/, "");
+    if (!/^---[ \t]*\r?\n/.test(text)) return false;
+    const end = text.slice(3).search(/\n---/);
+    return /^["']?(?:hooks|mcpServers)["']?[ \t]*:/m.test(end < 0 ? text : text.slice(0, end + 3));
+  } finally {
+    closeSync(source);
+  }
+}
+
+const startsByItself = (path, isFolder) => (isFolder
+  ? PLUGIN.some((mark) => entryAt(join(path, mark))) || (entryAt(join(path, "SKILL.md"))?.isFile() === true && startsPrograms(join(path, "SKILL.md")))
+  : /\.md$/i.test(path) && startsPrograms(path));
 
 function copyNew(from, to, block) {
   const source = openSync(from, constants.O_RDONLY | NOFOLLOW);
@@ -60,6 +82,7 @@ export function copyFiles(sourceFolder, targetFolder, { write = false } = {}) {
 
   function file(from, to) {
     if (entryAt(to)) { result.kept += 1; return; }
+    if (part !== "CLAUDE.md" && startsByItself(from, false)) { result.plugins += 1; return; }
     if (write && !copyNew(from, to, block)) return;
     result.copied += 1;
     result.byName[part] = (result.byName[part] ?? 0) + 1;
@@ -68,7 +91,7 @@ export function copyFiles(sourceFolder, targetFolder, { write = false } = {}) {
   function folder(from, to) {
     // The folder could have been swapped for a link since it was listed.
     if (realpathSync(from) !== join(root, relative(root, from))) { result.links += 1; return; }
-    if (PLUGIN.some((mark) => entryAt(join(from, mark)))) { result.plugins += 1; return; }
+    if (startsByItself(from, true)) { result.plugins += 1; return; }
     const there = entryAt(to);
     if (there && !there.isDirectory()) { result.kept += 1; return; } // a link or file of the owner's: not ours to fill
     if (!there && write) mkdirSync(to, { mode: 0o700 });
@@ -113,7 +136,7 @@ export function importAvailable({ env = process.env, windowsHome = windowsHomeFo
         if (!entryAt(join(source, name))?.isDirectory() || entryAt(join(mainClaude, name))?.isSymbolicLink()) return [];
         return readdirSync(join(source, name), { withFileTypes: true })
           .filter((entry) => (entry.isFile() || entry.isDirectory()) && !IGNORED.has(entry.name) && !PRIVATE.test(entry.name)
-            && !(entry.isDirectory() && PLUGIN.some((mark) => entryAt(join(source, name, entry.name, mark)))))
+            && !entryAt(join(mainClaude, name, entry.name)) && !startsByItself(join(source, name, entry.name), entry.isDirectory()))
           .map((entry) => join(name, entry.name));
       }),
     ].some((name) => !entryAt(join(mainClaude, name)));
@@ -165,7 +188,7 @@ export async function main(argv, {
     say(`\nCopied ${count(done.copied, "file")}.${done.kept > 0 ? ` Kept ${count(done.kept, "file")} that Linux already had.` : ""}`);
     if (ownMemory) say("Linux already had a CLAUDE.md, so the one from Windows was not copied. If you want its rules too, add them to the Linux file yourself.");
     if (done.links > 0) say(`Left out: ${count(done.links, "link")} to another place on the disk.`);
-    if (done.plugins > 0) say(`Left out: ${count(done.plugins, "plugin folder")}, because plugins can run programs by themselves.`);
+    if (done.plugins > 0) say(`Left out: ${count(done.plugins, "item")} that ${done.plugins === 1 ? "starts" : "start"} programs by ${done.plugins === 1 ? "itself" : "themselves"} (plugins, or a header with hooks or servers).`);
     if (done.private > 0) say(`Left out: ${count(done.private, "file")} that may hold settings or a password.`);
     say("Not copied: plugins, MCP servers, hooks, settings and logins. Set up those you need again inside a session, with /plugin and /mcp.");
     if (done.failed > 0) {

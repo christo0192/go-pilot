@@ -56,6 +56,7 @@ export async function main(argv, {
     say(`Done. The account "${name}" is ready.`);
     say(inUse === name ? "New sessions use it by default." : `New sessions still use "${inUse}". To change that: gopilot account default ${name}`);
     say("The first session may show Claude's own screens first: a colour theme, safety notes, and \"Do you trust this folder?\". Choose Yes there.");
+    say("Later Claude may ask whether auto mode should be your default. Both answers are fine: Go-pilot still asks before Claude deletes, publishes or sends something.");
     return OK;
   }
 
