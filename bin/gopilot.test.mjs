@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -96,4 +96,14 @@ test("Mem0 config stays optional and rejects an invalid relevance floor", () => 
     apiKey: undefined,
     minScore: 0.3,
   });
+});
+
+test("the installed command is a link to this file, so it must be executable", { skip: process.platform === "win32" && "Windows has no such permission" }, () => {
+  assert.ok(statSync(BIN).mode & 0o100);
+});
+
+test("unknown commands are wrong use; an unknown hook word can never block a message", () => {
+  assert.equal(run(["nonsense"]).status, 2);
+  assert.equal(run(["_event", "nonsense"]).status, 0);
+  assert.notEqual(run(["_later"]).status, 2);
 });

@@ -244,7 +244,8 @@ async function main() {
 
   if (command !== "run") {
     process.stderr.write(`gopilot: there is no command "${command}". To see them all, run: gopilot help\n`);
-    process.exitCode = 2;
+    // A hook of a later version, after a rollback: 2 would block the owner's message.
+    process.exitCode = command.startsWith("_") ? 1 : 2;
     return;
   }
 
