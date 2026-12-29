@@ -206,8 +206,8 @@ function sandbox(stubs = {}) {
   return { home, bin, env: { ...unitTestEnv(home), PATH: `${bin}:${process.env.PATH}`, USER: "tester" } };
 }
 function installSh(box, code, env = {}) {
-  return spawnSync("bash", ["-c", `source "$1"; ${code}`, "installer-test", join(root, "install.sh")], {
-    env: { ...box.env, ...env }, encoding: "utf8", input: "",
+  return spawnSync("bash", ["-c", `source "$INSTALL_SH"; ${code}`], {
+    env: { ...box.env, INSTALL_SH: join(root, "install.sh"), ...env }, encoding: "utf8", input: "",
   });
 }
 
