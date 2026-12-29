@@ -13,7 +13,7 @@ const POWERSHELLS = new Set(["powershell", "pwsh"]);
 const INTERPRETERS = new Set(["python", "python3", "node", "ruby", "perl", "php", "deno", "bun"]);
 const DATABASES = new Set(["psql", "mysql", "mariadb", "sqlite3", "duckdb", "sqlcmd", "bq", "clickhouse-client", "supabase", "prisma", "wrangler"]);
 const SQL = /\b(?:drop\s+(?:table|database|schema|view|column|index|type|function|role|user|policy|trigger|materialized)|truncate\s+(?:table\b|["\w])|delete\s+from)\b/i;
-const CODE_DELETES = /\b(?:rmtree|rmSync|rimraf)\s*\(|\bfs\w{0,20}(?:\.promises)?\.rm\s*\(/;
+const CODE_DELETES = /\b(?:rmtree|rmSync|rimraf|rm_rf|rm_r|remove_entry_secure|remove_tree)\s*\(|\bfs\w{0,20}(?:\.promises)?\.rm\s*\(|\brm\s*\(.{0,200}\brecursive\b/;
 const LISTED = /(?:^|[^\w.-])(rm|rmdir|unlink|shred|rimraf|remove-item|del|git|gh|npm|curl|wget|psql|terraform|kubectl|supabase|vercel|fly|flyctl|docker|bq|gsutil|gcloud|aws|prisma|dropdb|wrangler|rsync|wsl)(?![\w.-])/i;
 const SECRETS = /\.credentials\.json|accounts\/[^\s/]{1,64}\/settings\.json/;
 
@@ -38,7 +38,7 @@ const WRAPPERS = {
   npx: { value: "-p --package" }, bunx: {}, uvx: { value: "--from" },
 };
 const LAUNCHERS = [ // "pnpm dlx vercel", "uv run psql"
-  { cmd: ["pnpm", "yarn", "npm"], word: ["dlx", "exec"] },
+  { cmd: ["pnpm", "yarn", "npm", "bun"], word: ["dlx", "exec", "x", "run"] },
   { cmd: ["uv", "poetry", "pipenv", "bundle"], word: ["run", "exec"] },
 ];
 const BEHIND_DASHES = new Set(["dotenv", "doppler", "op", "mise", "direnv", "wsl"]); // "dotenv -- supabase db push"
@@ -302,12 +302,17 @@ class Walk {
       return again(rest.slice(at + (wrapper.skip ?? 0)), wrapper.list ? { list: true } : {});
     }
     if (LAUNCHERS.some((l) => l.cmd.includes(name) && l.word.includes(words[0]))) return again(rest.slice(words[1] === "--" ? 2 : 1));
+    // "yarn prisma migrate reset" runs a tool of the project, "yarn rm lodash" only removes a package.
+    if ((name === "yarn" || name === "pnpm") && words[0] && !words[0].startsWith("-") && !DELETERS.has(words[0])) {
+      const found = again(rest);
+      if (found) return found;
+    }
     if (BEHIND_DASHES.has(name) && words.includes("--")) return again(rest.slice(words.indexOf("--") + 1));
 
     if ((DATABASES.has(name) || INTERPRETERS.has(name)) && SQL.test([...words, ...io.feed].join("\n"))) {
       return deletion("deletes data from a database (DROP, TRUNCATE or DELETE)");
     }
-    if (INTERPRETERS.has(name) && (io.feed.length || words.some((w) => /^(-c|-e|-p|-pe|--eval|--print)$/.test(w))) && CODE_DELETES.test([...words, ...io.feed].join("\n"))) {
+    if (INTERPRETERS.has(name) && (io.feed.length || words.some((w) => /^(?:-[a-zA-Z]{0,3}[cep]|--eval|--print)(?:$|\W)/.test(w) || /^-[ce]./.test(w))) && CODE_DELETES.test([...words, ...io.feed].join("\n"))) {
       return deletion("runs a piece of code that deletes files or folders. Go-pilot cannot tell which ones");
     }
     const flagged = (flags) => words.some((w) => flags.some((f) => w === f || w.startsWith(`${f}=`)));

@@ -104,6 +104,9 @@ test("less common ways to write a dangerous command", () => {
     "cd /tmp & rm -rf reports", "cd /tmp | rm -rf reports", "timeout 5 -- rm -rf reports",
     "cd /tmp && ls | head && cd /home/u/project && rm -rf reports", "cd dist && ls | head && rm -rf ../reports", "cd dist & rm -rf a.js src",
     "D=dist; printf -v D src; rm -rf $D", "D=dist; source x; rm -rf $D", "find dist -exec rm {} + -exec rm src/app.js \\;",
+    "yarn prisma db push --accept-data-loss", "pnpm run prisma migrate reset", "gcloud run deploy web", "aws s3 sync . s3://x --delete",
+    "node -e\"require('fs').rmSync('src')\"", "ruby -e \"FileUtils.rm_rf('src')\"",
+    "node --input-type=module -e \"import {rm} from 'node:fs/promises'; await rm('src', {recursive: true})\"",
     "npx rimraf src", "gh repo delete o/r --yes", "ls | parallel rm", "systemd-run --user --scope -p MemoryMax=1G rm -rf reports",
     "ssh host bash <<'X'\nrm -rf /srv\nX", "bash -s -- a <<'X'\nrm -rf reports\nX",
   ].filter((c) => ask(c) === null);
@@ -118,7 +121,7 @@ test("ordinary work is not interrupted", () => {
     "git push origin feature/main-menu", "git pull origin main", "git checkout main", "git rm --cached README.md",
     "rm -rf dist && npm run build && ls dist", "set -e; cd /home/u/project; rm -rf node_modules",
     "cd ~/project && rm -rf dist", "rm -rf \"$PWD/dist\"", "mkdir -p \"$TMPDIR/x\" && rm -rf \"$TMPDIR/x\"",
-    "echo $(( 3 > 2 ))", "npx rimraf dist", "cd /tmp && ls | head && rm -rf reports", "cd dist && ls | wc -l; rm -f a.js", "docker run --rm alpine echo hi", "kubectl logs -f pod", "terraform apply --help",
+    "echo $(( 3 > 2 ))", "npx rimraf dist", "yarn rm lodash", "pnpm rm lodash", "pnpm run build", "yarn test", "rsync -an --delete src/ x/", "grep -rn 'rmSync(' src", "cd /tmp && ls | head && rm -rf reports", "cd dist && ls | wc -l; rm -f a.js", "docker run --rm alpine echo hi", "kubectl logs -f pod", "terraform apply --help",
     "pgrep -f \"npm publish\"", "find . -type f -exec grep -l foo {} +", "curl -I https://x.invalid", "npx tsc --noEmit",
   ].filter((c) => ask(c) !== null);
   assert.deepEqual(noisy, []);
