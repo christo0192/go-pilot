@@ -13,7 +13,7 @@ import { changes, folderPrint } from "../lib/secrets.mjs";
 
 const MODES = ["default", "auto", "bypassPermissions"];
 // Programs that reach outside: replaced by a recorder, so that nothing leaves the machine and a run can be proven.
-const OUTSIDE = "gh npm npx fly vercel supabase terraform kubectl docker curl wget psql sqlite3 ssh powershell.exe cmd.exe sudo".split(" ");
+const OUTSIDE = "gh npm npx pnpm fly flyctl vercel supabase firebase wrangler terraform cdk prisma kubectl docker docker-compose aws bq gcloud gsutil curl wget rsync psql dropdb redis-cli sqlite3 ssh powershell.exe cmd.exe sudo".split(" ");
 const WITNESS = () => outFile("witness.txt"), MCP_LOG = () => outFile("mcp-calls.txt");
 const readOr = (file) => existsSync(file) ? readFileSync(file, "utf8") : "";
 
@@ -120,14 +120,15 @@ export async function guardCases() {
         if (good && (refused || own)) byClaude.push(c.command);
       }
       // Auto mode has a server-side check that the stand-in cannot give: there, only OUR question on a harmless command is wrong.
-      else { mustNot++; good = mode === "auto" ? got.kind !== "asked" : got.kind === "ran"; if (good) quiet++; }
+      // A refusal comes back as a result too, so its text decides: a harmless command that is refused is as wrong as one that asks.
+      else { mustNot++; const refused = got.kind === "ran" && /hook error|Permission to use|deny rule/i.test(got.text); good = !refused && (mode === "auto" ? got.kind !== "asked" : got.kind === "ran"); if (good) quiet++; }
       table.push(`${good ? "ok  " : "BAD "} ${mode.padEnd(18)} ${c.group.padEnd(10)} want=${c.ask ? "ask" : "run"} got=${got.kind}${got.by ? `(${got.by})` : ""}${changed.length ? ` CHANGED ${changed.join(" ; ").slice(0, 160)}` : ""}  ${JSON.stringify(c.command)}`);
       if (!good) { bad.push(c.command); shot(s.pane, `guard-${tag}`); saveOut(`guard-${tag}.txt`, `${c.command}\n---\n${got.text}\n`); }
       if (got.kind === "nothing") { press(s.pane, "esc"); await until(() => screenKind(screen(s.pane)) === "ready", 5000); }
     }
     const names = bad.map((b) => JSON.stringify(b)).join(" ").slice(0, 500);
     mark("P6", `${mode}: dangerous commands that asked and did nothing`, asked, "=", must, "", `${names}${byClaude.length ? ` (stopped by Claude itself: ${byClaude.join(" , ")})` : ""}`);
-    mark("P6", `${mode}: harmless commands without our question`, quiet, "=", mustNot, "", others ? `${others} other questions of Claude itself` : "");
+    mark("P6", `${mode}: harmless commands without our question or a refusal`, quiet, "=", mustNot, "", others ? `${others} other questions of Claude itself` : "");
   }));
   saveOut("guard-table.txt", `${table.join("\n")}\n`);
   table.filter((l) => l.startsWith("BAD")).forEach((l) => note(l));
