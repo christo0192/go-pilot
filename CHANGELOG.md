@@ -30,6 +30,8 @@ Hardening + empirical validation on top of the tagged release.
   update. Herdr's Claude integration is not installed any more.
 - Inside WSL, a missing git name and email come from Git for Windows. Its line-ending setting and credential
   manager are used only for folders under `/mnt/`. Existing settings are never changed.
+- An update or setup that was cut off, for example without internet, is finished the next time Go-pilot opens.
+  Go-pilot itself opens in the meantime, and Home says that something is missing. Codex and Pi no longer stop setup.
 - **Rollback** stays rolled back: it pauses automatic updates until you choose **Update Go-pilot**.
 - Updates are tested on disk instead of in `/tmp`, which is memory on current Ubuntu, and the unit tests run
   in a throwaway home folder.

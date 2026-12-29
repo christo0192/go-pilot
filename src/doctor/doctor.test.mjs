@@ -9,6 +9,7 @@ import * as checks from "./checks.mjs";
 import { main } from "./cli.mjs";
 import { parseHealth, windowsHealth } from "./windows.mjs";
 
+const MAC = process.platform === "darwin"; // keeps the main login in the Keychain, so that account is always listed
 const EMAIL = "planted.person@example.invalid";
 const homes = [];
 afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
@@ -54,7 +55,7 @@ test("--json holds the same checks; other words are wrong usage", async () => {
   const { code, text } = await doctor({ env: newHome(), run: programs(), limits: LIMITS }, ["--json"]);
   const result = JSON.parse(text);
   assert.equal(code, result.ok ? 0 : 1);
-  for (const id of ["claude", "herdr", "limits", "linger", "memory", "windows", "accounts", "sessions", "guard", "cleanup"]) {
+  for (const id of ["claude", "herdr", "limits", "linger", "memory", "windows", MAC ? "account:main" : "accounts", "sessions", "guard", "cleanup"]) {
     assert.ok(result.checks.some((check) => check.id === id), id);
   }
   assert.equal((await doctor({}, ["--wrong"])).code, 2);
@@ -88,7 +89,7 @@ test("accounts: one line each, no email, and a warning before the year is over",
   }
   const seen = [];
   const result = checks.checkAccounts({ env, run: programs({ seen }) });
-  assert.deepEqual(result.map((c) => [c.id, c.status]), [["account:fresh", "ok"], ["account:ending", "warn"], ["account:over", "fail"], ["account:waiting", "fail"]]);
+  assert.deepEqual(result.map((c) => [c.id, c.status]), [["account:fresh", "ok"], ["account:ending", "warn"], ["account:over", "fail"], ["account:waiting", "fail"], ...(MAC ? [["account:main", "ok"]] : [])]);
   assert.match(result[1].fix, /^Run: gopilot account signin ending$/);
   assert.ok(!JSON.stringify(result).includes(EMAIL));
   assert.equal(seen[0].options.env.CLAUDE_CONFIG_DIR, join(gopilotPaths(env).accountsDir, "fresh"));

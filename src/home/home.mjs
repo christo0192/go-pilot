@@ -2,18 +2,19 @@
 // commands the owner can type, each in a process of its own, so a failing
 // command cannot take the screen down.
 import { spawn } from "node:child_process";
-import { readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { createActions } from "../sessions/actions.mjs";
 import { loadPart } from "../sessions/parts.mjs";
-import { ROOT } from "../sessions/paths.mjs";
+import { ROOT, stateDir } from "../sessions/paths.mjs";
 import { FIRST_START, clean, render } from "./view.mjs";
 
 const REDRAW_MS = 3000;
 const ACCOUNTS_MS = 600_000; // asking Claude about the login starts Claude
 const WINDOWS_MS = 300_000; // each look starts PowerShell on a PC that may be short of memory
 const RESTART = 75;
+const NOT_FINISHED = 'The last update is not finished. Choose "Update Go-pilot" in the Start menu.'; // install.sh removes its mark at the end
 const BIN = join(ROOT, "bin", "gopilot.mjs");
 
 // Changes when an update has replaced the program under this screen.
@@ -206,6 +207,7 @@ export async function main() {
       try { state.memory = limits ? limits.memory() : null; } catch { state.memory = null; }
       state.notes = [
         ...(state.broken ?? []).map((file) => `This session file cannot be read and was left out: ${file}`),
+        ...(existsSync(join(stateDir(), "install-pending")) ? [NOT_FINISHED] : []),
         ...warnings, ...fixedNotes,
       ];
       const lines = render(state, { width: out.columns || 80, height: screen ? out.rows || 24 : 200, colour });

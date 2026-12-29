@@ -238,5 +238,11 @@
   "find": "\"${plan[@]:2}\" || code=$?",
   "replace": "${plan[@]:2} || code=$?",
   "test": "src/sessions/plan.test.mjs"
+ },
+ {
+  "file": "src/home/home.mjs",
+  "find": "...(existsSync(join(stateDir(), \"install-pending\")) ? [NOT_FINISHED] : []),",
+  "replace": "",
+  "test": "src/home/home.test.mjs"
  }
 ]
