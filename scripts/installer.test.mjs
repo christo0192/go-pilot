@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -393,7 +393,8 @@ console.log(JSON.stringify({ ref: "origin/main", sha }));\n`);
 if (process.env.TESTS_FAIL) process.exit(1);
 appendFileSync(process.env.HOME + "/seen.log", "tests " + (process.env.CLAUDE_CONFIG_DIR ?? "unset") + " " + process.cwd() + "\\n");\n`);
   writeFileSync(join(origin, "scripts/routing-consistency.mjs"), "");
-  writeFileSync(join(origin, "install.sh"), 'echo "install ${CLAUDE_CONFIG_DIR-unset} $PWD" >> "$HOME/seen.log"\n');
+  // Its background program stands for anything an installation leaves running.
+  writeFileSync(join(origin, "install.sh"), 'sleep 15 >/dev/null 2>&1 &\necho "install ${CLAUDE_CONFIG_DIR-unset} $PWD" >> "$HOME/seen.log"\n');
   git(origin, "init", "-q", "-b", "main");
   git(origin, "add", "-A");
   git(origin, "commit", "-qm", "one");
@@ -411,16 +412,24 @@ appendFileSync(process.env.HOME + "/seen.log", "tests " + (process.env.CLAUDE_CO
   let r = update(["--channel", "nightly", "--auto"], { TESTS_FAIL: "1" });
   assert.equal(r.status, 24, "a version that fails its tests must not be installed");
   assert.equal(git(repo, "rev-parse", "HEAD"), first);
+  const hasLock = process.platform === "linux";
+  const leftover = join(box.home, ".cache/gopilot/update.Cutoff");
+  if (hasLock) git(repo, "worktree", "add", "-q", "--detach", leftover);
   r = update(["--channel", "nightly", "--auto"]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(git(repo, "rev-parse", "HEAD"), second);
+  assert.equal(existsSync(leftover), false, "what a cut-off update left on the disk is removed");
+  if (hasLock) {
+    const free = spawnSync("flock", ["-n", join(box.home, ".local/state/gopilot/update.lock"), "true"]);
+    assert.equal(free.status, 0, "a program left running must not hold the lock");
+  }
   r = update(["--rollback"]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(git(repo, "rev-parse", "HEAD"), first);
 
   const seen = readFileSync(join(box.home, "seen.log"), "utf8").trim().split("\n");
   assert.equal(seen.length, 4);
-  if (process.platform === "linux") {
+  if (hasLock) {
     // Another update holds the lock for a second; ours must start after it.
     spawnSync("bash", ["-c", `exec 8>>"$HOME/.local/state/gopilot/update.lock"; flock 8
       (sleep 1; echo "other update done" >> "$HOME/seen.log") & exec 8>&-
@@ -439,6 +448,24 @@ test("unit tests get a throwaway home and never the real Claude folder", () => {
   assert.equal(env.PATH, "/bin");
   assert.equal(env.CLAUDE_CONFIG_DIR, undefined);
   assert.doesNotMatch(JSON.stringify(env), /real/);
+});
+
+test("PowerShell files are plain ASCII, or say that they are not", () => {
+  // Windows PowerShell 5.1 reads a file without a byte-order mark in the PC's own
+  // code page: one curly quote or long dash can break the script.
+  const listed = ["setup-windows.ps1", "install.ps1", ...readdirSync(join(root, "desktop/windows")).filter((f) => f.endsWith(".ps1")).map((f) => `desktop/windows/${f}`)];
+  assert.ok(listed.length >= 8);
+  for (const file of listed) {
+    const bytes = readFileSync(join(root, file));
+    const marked = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+    assert.ok(marked || bytes.every((b) => b < 128), file);
+  }
+});
+
+test("no unfinished placeholder is left in what the user reads", () => {
+  for (const file of ["README.md", "CHANGELOG.md", "docs/INSTALL.md", "docs/RUNBOOK.md", "setup.cmd", "setup-windows.ps1", "setup-macos.command", "install.sh"]) {
+    assert.doesNotMatch(readFileSync(join(root, file), "utf8"), /@@|TBD/, file);
+  }
 });
 
 // ---------------------------------------------------------------------------

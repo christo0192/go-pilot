@@ -19,11 +19,15 @@
   {"file": "scripts/run-tests.mjs", "find": "\"CLAUDE_CONFIG_DIR\", ", "replace": "", "test": "scripts/installer.test.mjs"},
   {"file": "desktop/windows/Install-GoPilotApp.ps1", "find": "--exec loginctl enable-linger", "replace": "--exec true", "test": "scripts/installer.test.mjs"},
   {"file": "desktop/windows/GoPilot.ps1", "find": "                    Set-AutoUpdate $false\n", "replace": "", "test": "scripts/installer.test.mjs"},
-  {"file": "setup-windows.ps1", "find": "  Test-ThisPC -CanAsk", "replace": "  # Test-ThisPC -CanAsk", "test": "scripts/installer.test.mjs"},
+  {"file": "setup-windows.ps1", "find": "  Test-ThisPC -CanAsk", "replace": "  Out-Null -InputObject", "test": "scripts/installer.test.mjs"},
   {"file": "setup-windows.ps1", "find": "  if ($FreeGB -ge $NeedGB) { return }", "replace": "  return", "test": "scripts/installer.test.mjs"},
   {"file": "scripts/gopilot-update.sh", "find": "&& node scripts/run-tests.mjs unit && node", "replace": "&& node scripts/run-tests.mjs unit; node", "test": "scripts/installer.test.mjs"},
   {"file": "install.sh", "find": "    add_todo \"Go-pilot's own tests failed here; see $report\"\n", "replace": "    false\n", "test": "scripts/installer.test.mjs"},
   {"file": "setup-windows.ps1", "find": "($bootstrap -replace \"`r\", '')", "replace": "$bootstrap", "test": "scripts/installer.test.mjs"},
   {"file": "scripts/gopilot-update.sh", "find": "  flock -w 1200 9 || die", "replace": "  true || die", "test": "scripts/installer.test.mjs"},
-  {"file": "desktop/windows/GoPilot.ps1", "find": "        Write-LauncherLog \"$_\"\n", "replace": "", "test": "scripts/installer.test.mjs"}
+  {"file": "desktop/windows/GoPilot.ps1", "find": "        Write-LauncherLog \"$_\"\n", "replace": "", "test": "scripts/installer.test.mjs"},
+  {"file": "scripts/gopilot-update.sh", "find": "if ! (cd \"$ROOT\" && bash install.sh --full 9>&-)", "replace": "if ! (cd \"$ROOT\" && bash install.sh --full)", "test": "scripts/installer.test.mjs"},
+  {"file": "scripts/gopilot-update.sh", "find": "    rm -rf \"$CACHE_HOME\"/update.??????\n", "replace": "", "test": "scripts/installer.test.mjs"},
+  {"file": "docs/INSTALL.md", "find": "**10 to 20 minutes**", "replace": "@@TIME@@", "test": "scripts/installer.test.mjs"},
+  {"file": "desktop/windows/GoPilotVoice.ps1", "find": "Go-pilot Voice - F8", "replace": "Go-pilot Voice — F8", "test": "scripts/installer.test.mjs"}
 ]

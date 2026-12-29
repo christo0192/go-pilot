@@ -36,9 +36,11 @@ done
 
 mkdir -p "$STATE_HOME" "$CONFIG_HOME"
 # A second click on the icon while an update runs waits for it. (macOS has no flock.)
+LOCKED=0
 if command -v flock >/dev/null 2>&1; then
   exec 9>>"$STATE_HOME/update.lock"
   flock -w 1200 9 || die 'another update is still running; try again in a few minutes' 25
+  LOCKED=1
 fi
 if [[ -z "$CHANNEL" ]]; then
   CHANNEL="$(cat "$CHANNEL_FILE" 2>/dev/null || printf stable)"
@@ -48,6 +50,10 @@ printf '%s\n' "$CHANNEL" > "$CHANNEL_FILE"
 
 command -v git >/dev/null 2>&1 || die 'git is required for updates'
 command -v node >/dev/null 2>&1 || die 'node is required for updates'
+# Whatever these start may outlive the update (git's clean-up, a server); it must
+# not take the lock with it. install.sh below is started the same way.
+git() { command git "$@" 9>&-; }
+node() { command node "$@" 9>&-; }
 git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "$ROOT is not a Git checkout"
 
 if ! git -C "$ROOT" diff --quiet || ! git -C "$ROOT" diff --cached --quiet; then
@@ -57,6 +63,11 @@ fi
 validate_candidate() {
   local commit="$1" stage
   mkdir -p "$CACHE_HOME"
+  if [[ "$LOCKED" == 1 ]]; then
+    # Left by an update that was cut off. The lock says nobody uses them.
+    rm -rf "$CACHE_HOME"/update.??????
+    git -C "$ROOT" worktree prune
+  fi
   stage="$(mktemp -d "$CACHE_HOME/update.XXXXXX")"
   if ! git -C "$ROOT" worktree add --quiet --detach "$stage" "$commit"; then
     rmdir "$stage" 2>/dev/null || true
@@ -92,7 +103,7 @@ if [[ "$ROLLBACK" == 1 ]]; then
       rolledBackAt: new Date().toISOString(),
     }, null, 2) + "\n", { mode: 0o600 });
   '
-  (cd "$ROOT" && bash install.sh --full) || die 'rollback source activated, but dependency refresh needs attention' 22
+  (cd "$ROOT" && bash install.sh --full 9>&-) || die 'rollback source activated, but dependency refresh needs attention' 22
   log 'rollback completed'
   exit 0
 fi
@@ -151,7 +162,7 @@ CURRENT_COMMIT="$current_commit" TARGET_COMMIT="$target_commit" UPDATE_CHANNEL="
 # Refresh user-local shims/config from the newly activated source. The updater
 # candidate already passed unit + routing gates, so a refresh failure is
 # reported but never destroys the known-runnable checkout.
-if ! (cd "$ROOT" && bash install.sh --full); then
+if ! (cd "$ROOT" && bash install.sh --full 9>&-); then
   log 'WARNING: source updated successfully, but dependency refresh needs attention; run Go-pilot Doctor'
   exit 22
 fi

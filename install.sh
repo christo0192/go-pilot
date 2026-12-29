@@ -156,10 +156,10 @@ can_sudo() {
 }
 
 version_at_least() { # $1 installed, $2 wanted; both x.y.z
-  local IFS=. i
+  local i
   local -a got want
-  # shellcheck disable=SC2206
-  got=($1); want=($2)
+  IFS=. read -r -a got <<<"$1"
+  IFS=. read -r -a want <<<"$2"
   for i in 0 1 2; do
     (( 10#${got[i]:-0} > 10#${want[i]:-0} )) && return 0
     (( 10#${got[i]:-0} < 10#${want[i]:-0} )) && return 1
