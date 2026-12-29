@@ -37,6 +37,12 @@ test("meaning never depends on colour, and text from files cannot steer the term
   assert.equal(render({ ...base, rows: rows.slice(0, 2) }, { colour: true }).join("\n").replace(/\x1b\[\d+m/g, ""), render({ ...base, rows: rows.slice(0, 2) }).join("\n"));
 });
 
+test("a narrow window keeps the part that says what to do", () => {
+  const rows = [row("my-shop-co", "cutoff", 'was cut off: open it and say "continue"')];
+  assert.match(render({ ...base, rows }, { width: 54 }).join("\n"), /was cut off|say "continue"/);
+  assert.match(render({ ...base, rows }, { width: 40 }).join("\n"), /cut off: say "continue"/);
+});
+
 test("Windows is mentioned only when it is short", () => {
   assert.doesNotMatch(render({ ...base, windows: { diskFreeGB: 40, commitFreeGB: 9 } }).join("\n"), /Windows/);
   assert.match(render({ ...base, windows: { diskFreeGB: 1.7, commitFreeGB: 9 } }).join("\n"), /short of disk space: 1\.7 GB/);

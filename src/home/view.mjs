@@ -36,6 +36,8 @@ export function wrap(text, width) {
 
 const KEYS = ["n new", "o open", "c close", "m move to another account", "a accounts", "p Pi", "? help"];
 const NEEDS_LOOK = new Set(["asking", "look", "cutoff", "stopped", "folder"]);
+// For a narrow window: the part that must not be cut off.
+const SHORT = { cutoff: 'cut off: say "continue"', look: "open it: it asks you something", stopped: "stopped: open it", folder: "folder not found: open it" };
 const COLOURS = { asking: 33, look: 33, cutoff: 33, stopped: 33, folder: 31, busy: 36, starting: 36, idle: 32, closed: 2 };
 
 function footer(width) {
@@ -110,7 +112,9 @@ export function render(model, { width = 80, height = 24, colour = false } = {}) 
     body = fits.map((row, i) => {
       const pad = (text, size) => { const short = cut(clean(text), size); return short + " ".repeat(Math.max(0, size - widthOf(short))); };
       const start = `${NEEDS_LOOK.has(row.state) ? "!" : " "}${String(i + 1).padStart(digits)}  ${pad(row.name, names)}  ${accounts ? `${pad(row.account, accounts)}  ` : ""}`;
-      return start + paint(COLOURS[row.state] ?? 0, cut(row.text, Math.max(4, width - widthOf(start))));
+      const left = Math.max(4, width - widthOf(start));
+      const text = widthOf(row.text) > left ? SHORT[row.state] ?? row.text : row.text;
+      return start + paint(COLOURS[row.state] ?? 0, cut(text, left));
     });
     if (fits.length < model.rows.length) body.push(cut(`   and ${model.rows.length - fits.length} more: gopilot list`, width));
     if (model.noAccount) body.push(...wrap("! No Claude account is signed in. Press a.", width));
