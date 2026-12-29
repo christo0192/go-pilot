@@ -48,7 +48,7 @@ class Parser {
     const items = [];
     let cmd = null;
     let cases = 0;
-    const command = () => (cmd ??= { k: "cmd", words: [], here: [] });
+    const command = () => (cmd ??= { k: "cmd", words: [], here: [], files: [] });
     const finish = () => { if (cmd) items.push(cmd); cmd = null; };
     const sep = (op, size) => { finish(); items.push({ k: "sep", op }); this.i += size; };
 
@@ -79,9 +79,9 @@ class Parser {
       }
       if (c === "|") { sep(next === "|" ? "||" : "|", next === "|" || next === "&" ? 2 : 1); continue; }
       if (c === "(") {
-        if (!this.ps && next === "(" && !cmd) { this.i += 2; this.arithmetic(depth); command().words.push([":"]); continue; }
+        if (!this.ps && next === "(" && !cmd) { this.i += 2; command().words.push([":"], [this.arithmetic(depth)]); continue; }
         if (cmd && cmd.words.length === 1 && next === ")") { this.i += 2; cmd = null; continue; } // name() {
-        if (cmd && !this.ps && literal(cmd.words[0] ?? []) === "for" && next === "(") { this.i += 2; this.arithmetic(depth); continue; }
+        if (cmd && !this.ps && literal(cmd.words[0] ?? []) === "for" && next === "(") { this.i += 2; command().words.push([this.arithmetic(depth)]); continue; }
         this.i += 1;
         if (cmd && this.ps) { command().words.push([{ cmds: this.list(")", this.deeper(depth)) }]); continue; }
         finish();
@@ -156,6 +156,7 @@ class Parser {
     if ("(<>".includes(s[this.i] ?? "x")) return; // < <(command): the list reads it as a command
     if (this.i < s.length && !"\n;&|)".includes(s[this.i])) {
       const target = this.word(depth);
+      cmd.files.push(target);
       const subs = target.filter((p) => p.cmds);
       if (subs.length) cmd.here.push(subs);
     }
@@ -185,15 +186,25 @@ class Parser {
     }
   }
 
-  // Skips $(( ... )) and (( ... )); commands inside are not possible except in $( ).
+  // Reads over $(( ... )) and (( ... )) and returns the commands in it, which only $( ) and ` ` can hold.
   arithmetic(depth) {
+    const cmds = [];
     let open = 2;
     while (this.i < this.s.length) {
       const c = this.s[this.i];
       this.i += 1;
       if (c === "(") open += 1;
-      else if (c === ")" && (open -= 1) === 0) return;
-      else if (c === "$" && this.s[this.i] === "(" && this.s[this.i + 1] !== "(") throw new Unclear("command inside a sum");
+      else if (c === ")") {
+        open -= 1;
+        if (open === 0) return cmds.length ? { cmds } : { unknown: true };
+        // "((a); b)" is not a sum but a command in brackets.
+        if (open === 1 && this.s[this.i] !== ")") throw new Unclear("not a sum");
+      } else if (c === "`") cmds.push(...this.ticks(depth));
+      else if (c === "$" && this.s[this.i] === "(" && this.s[this.i + 1] !== "(") {
+        this.i += 1;
+        for (const item of this.list(")", this.deeper(depth))) cmds.push(item);
+        cmds.push({ k: "sep", op: ";" });
+      }
     }
     throw new Unclear("text ended too early");
   }
@@ -334,7 +345,7 @@ class Parser {
     const s = this.s;
     const next = s[this.i + 1];
     if (next === "(") {
-      if (!this.ps && s[this.i + 2] === "(") { this.i += 3; this.arithmetic(depth); return { unknown: true }; }
+      if (!this.ps && s[this.i + 2] === "(") { this.i += 3; return { ...this.arithmetic(depth), quoted }; }
       this.i += 2;
       return { cmds: this.list(")", this.deeper(depth)), quoted };
     }
@@ -345,6 +356,8 @@ class Parser {
       const name = s.slice(from, this.i);
       if (s[this.i] === "}") { this.i += 1; return { name, quoted }; }
       // ${NAME:-...} and the like: read it for commands inside, the value stays unknown.
+      // "${NAME:+set}" shows only whether there is a value.
+      const maybe = /^:?\+/.test(s.slice(this.i, this.i + 2)) ? undefined : name;
       const subs = [];
       while (this.i < s.length && s[this.i] !== "}") {
         const c = s[this.i];
@@ -355,7 +368,7 @@ class Parser {
       }
       if (this.i >= s.length) throw new Unclear("text ended too early");
       this.i += 1;
-      return subs.length ? { cmds: subs, quoted } : { unknown: true };
+      return subs.length ? { cmds: subs, quoted, maybe } : { unknown: true, maybe };
     }
     if (isName(next)) {
       this.i += 1;

@@ -55,6 +55,16 @@ export function realPath(full, disk, followLast) {
 
 const inside = (p, root) => p.startsWith(root === "/" ? "/" : `${root}/`);
 
+// One command can name hundreds of files in the same build folder, and git takes a few milliseconds each time.
+function ignored(folder, project, ctx) {
+  const known = (ctx.known ??= new Map());
+  if (!known.has(folder)) {
+    if (known.size >= 200) return false; // the hook has a time limit: ask instead
+    known.set(folder, ctx.disk.ignored(folder, project));
+  }
+  return known.get(folder);
+}
+
 // null = nothing of value can be lost; otherwise {text, full} for the question.
 export function riskyTarget(target, cwd, ctx) {
   const { disk } = ctx;
@@ -88,7 +98,7 @@ export function riskyTarget(target, cwd, ctx) {
   if (inside(real, project)) {
     const steps = real.slice(project.length + 1).split("/");
     const build = steps.findIndex((s) => ctx.rules.buildFolders.includes(s));
-    if (build >= 0 && disk.ignored(path.join(project, ...steps.slice(0, build + 1)), project)) return null;
+    if (build >= 0 && ignored(path.join(project, ...steps.slice(0, build + 1)), project, ctx)) return null;
   }
   return risk;
 }
