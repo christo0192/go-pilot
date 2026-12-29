@@ -38,7 +38,7 @@ This enforces decision #5: no plan is generated until alignment is recorded.
 
 5. **Emit the plan** as an ordered checklist. For task specs handed to workers, prefer compact TOON
    over verbose JSON (fewer tokens, #1). Write the plan to `.pi/state/plan.md` so `/skill:execute`
-   and `/skill:auto` can pick it up.
+   can pick it up.
 
 ## Rules
 
@@ -49,4 +49,4 @@ This enforces decision #5: no plan is generated until alignment is recorded.
 
 ## Chains to
 
-`/skill:execute` (one step at a time) or `/skill:auto` (autonomous loop over all steps).
+`/skill:execute`, one step at a time.
