@@ -45,10 +45,15 @@ function Sync-InstalledAssets {
         Write-LauncherLog "asset refresh skipped; installer not found at $installer"
         return
     }
+    # A remark on the error stream is not a failure; only the exit code counts.
+    $ErrorActionPreference = 'Continue'
     & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $installer `
         -Distro $Config.distro -LinuxUser $Config.linuxUser `
         -RepoLinuxPath $Config.repoLinuxPath -RepoWindowsPath $Config.repoWindowsPath `
-        -NoDesktopShortcut *> $null
+        -NoDesktopShortcut 2>&1 | ForEach-Object { Write-LauncherLog "$_" }
+    if ($LASTEXITCODE -ne 0) {
+        throw "Go-pilot itself was changed, but its Windows part could not be refreshed. Choose `"Update Go-pilot`" again. See $LogPath"
+    }
 }
 
 # Without the pause, the next start would install the version again that the
@@ -57,6 +62,25 @@ $PauseMarker = Join-Path $InstallDir 'updates-paused.txt'
 function Set-AutoUpdate([bool]$Enabled) {
     $Config.autoUpdate = $Enabled
     $Config | ConvertTo-Json | Set-Content -Encoding UTF8 $ConfigPath
+}
+
+# Returns what git says about the installed version, or nothing.
+function Read-GoPilotGit([string[]]$Arguments) {
+    $ErrorActionPreference = 'Continue'
+    $answer = & wsl.exe -d $Config.distro -u $Config.linuxUser --exec git -C $Config.repoLinuxPath @Arguments 2>$null
+    if ($LASTEXITCODE -eq 0) { "$answer".Trim() }
+}
+
+# The launcher of an older version updates without knowing about the pause. The
+# mark holds the version gone back to; a newer one means the person has updated.
+function Resume-AutoUpdate {
+    if (-not (Test-Path $PauseMarker)) { return }
+    $commit = @(Get-Content $PauseMarker | Where-Object { $_ -match '^[0-9a-f]{40}$' })[0]
+    if (-not $commit) { return }
+    if ((Read-GoPilotGit @('rev-list', '--left-right', '--count', "$commit...HEAD")) -match '^0\s+[1-9]') {
+        Set-AutoUpdate $true
+        Remove-Item -Force $PauseMarker
+    }
 }
 
 function Start-VoiceController {
@@ -72,6 +96,7 @@ function Start-VoiceController {
 try {
     switch ($Action) {
         'Launch' {
+            Resume-AutoUpdate
             if ($Config.autoUpdate) {
                 try {
                     Write-LauncherLog "automatic $($Config.updateChannel) update check"
@@ -81,6 +106,9 @@ try {
                     # An unavailable update service must never prevent local work.
                     Write-LauncherLog "automatic update skipped: $($_.Exception.Message)"
                 }
+            } else {
+                # No new version, but an installation that was cut off is finished.
+                Invoke-GoPilotWsl -Arguments @('bash', "$($Config.repoLinuxPath)/scripts/gopilot-update.sh", '--repair') -IgnoreExitCode | Out-Null
             }
             if ($Config.autoStartVoice) { Start-VoiceController }
             $launchArgs = @(
@@ -106,7 +134,7 @@ try {
                 Sync-InstalledAssets
             }
             if (-not $Silent) {
-                $message = if ($code -eq 0) { 'Go-pilot is up to date.' } else { "Update stopped with exit code $code. See $LogPath" }
+                $message = if ($code -eq 0) { 'Go-pilot is up to date.' } elseif ($code -eq 22) { "The update is not finished, because a download did not work. Check the internet connection, then choose `"Update Go-pilot`" again. See $LogPath" } else { "Update stopped with exit code $code. See $LogPath" }
                 Add-Type -AssemblyName PresentationFramework
                 [System.Windows.MessageBox]::Show($message, 'Go-pilot update') | Out-Null
             }
@@ -115,7 +143,10 @@ try {
             $code = Invoke-GoPilotWsl -Arguments @('bash', "$($Config.repoLinuxPath)/scripts/gopilot-update.sh", '--rollback') -IgnoreExitCode
             if ($code -eq 0) {
                 if ($Config.autoUpdate) {
-                    Set-Content -Encoding UTF8 $PauseMarker 'Rollback switched automatic updates off. "Update Go-pilot" switches them on again.'
+                    Set-Content -Encoding UTF8 $PauseMarker @(
+                        'Rollback switched automatic updates off. "Update Go-pilot" switches them on again.'
+                        Read-GoPilotGit @('rev-parse', 'HEAD')
+                    )
                     Set-AutoUpdate $false
                 }
                 Sync-InstalledAssets
