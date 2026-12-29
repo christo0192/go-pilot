@@ -157,11 +157,11 @@ export function createLimits({
       return state.status === 0 && !/^ActiveState=(inactive|failed)$/m.test(state.stdout);
     };
     if (!alive()) return true;
-    systemctl(["stop", scope], 10000);
+    systemctl(["stop", scope], 5000);
     if (!alive()) return true;
     // A program that ignores the polite request would hold systemd for 90 s.
     systemctl(["kill", "--signal=SIGKILL", scope]);
-    systemctl(["stop", scope], 10000);
+    systemctl(["stop", scope], 5000);
     return !alive();
   }
 
