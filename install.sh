@@ -105,6 +105,7 @@ run_doctor() {
   chk "optional gateway key is empty or valid" '[ ! -f deploy/.env ] || gateway_key_ok'
   chk "Mem0 URL configured when embedder is enabled" '! grep -qE "^OPENAI_API_KEY=.+" deploy/.env || grep -qE "^MEM0_BASE_URL=.+" deploy/.env'
   chk "deploy/.env permissions 600"      '[ "$(stat -c %a deploy/.env 2>/dev/null || stat -f %Lp deploy/.env)" = "600" ]'
+  chk "installation finished (open Go-pilot again if not)" '[ ! -e "$PENDING" ]'
   chk "gopilot command installed"        '[ -x "$HOME/.local/bin/gopilot" ]'
   chk "pi-delegate on PATH"              '[ -e "$HOME/.local/bin/pi-delegate" ]'
   chk "Pi ikey provider registered"      'grep -q "\"ikey\"" "$HOME/.pi/agent/models.json"'
@@ -150,6 +151,17 @@ have() {
   return 0
 }
 
+# Runs a download up to three times: most failures are a short loss of internet.
+export npm_config_fetch_retries="${npm_config_fetch_retries:-0}"
+with_retry() {
+  local try
+  for try in 1 2 3; do
+    "$@" && return 0
+    [[ "$try" == 3 ]] || { info "that did not work; trying again"; sleep "${GOPILOT_RETRY_DELAY:-3}"; }
+  done
+  return 1
+}
+
 # Without a terminal nobody can type a password; a hidden update would hang.
 can_sudo() {
   [[ "$(id -u)" == "0" ]] || sudo -n true 2>/dev/null || [[ -t 0 && -t 1 ]]
@@ -176,6 +188,34 @@ claude_is_current() {
   have claude || return 1
   found="$(claude_version)"
   [[ -n "$found" ]] && version_at_least "$found" "$CLAUDE_VERSION"
+}
+
+herdr_is_current() {
+  have herdr && [[ "$(herdr --version 2>/dev/null | awk '{print $NF}')" == "${HERDR_VERSION#v}" ]]
+}
+
+# Exists from the start of an installation until everything the sessions need is
+# there. While it exists, gopilot-update.sh runs this file again at every start of
+# Go-pilot. It is made here and not in the updater, because the first update of an
+# installation from July is still run by July's updater.
+PENDING="${XDG_STATE_HOME:-$HOME/.local/state}/gopilot/install-pending"
+
+# Names what the sessions cannot do without and what is not there, or nothing.
+missing_essentials() {
+  local missing=()
+  { grep -qF "$COMMAND_MARKER" "$HOME/.local/bin/gopilot" && "$HOME/.local/bin/gopilot" --help; } >/dev/null 2>&1 || missing+=("the gopilot command")
+  claude_is_current || missing+=("Claude Code ${CLAUDE_VERSION} or newer")
+  herdr_is_current || missing+=("Herdr ${HERDR_VERSION#v}")
+  local IFS=,
+  printf '%s' "${missing[*]-}" | sed 's/,/, /g'
+}
+
+STILL_MISSING=""
+settle_pending() {
+  [[ "$FULL" == "1" ]] || return 0
+  STILL_MISSING="$(missing_essentials)"
+  if [[ -z "$STILL_MISSING" ]]; then rm -f "$PENDING"
+  else warn "Not installed: $STILL_MISSING"; fi
 }
 
 # Empty is fine: the model gateway is optional.
@@ -370,18 +410,24 @@ install_herdr_official() {
 
   version_ref="v${HERDR_VERSION#v}"
   tmp="$(mktemp)"
-  if ! curl -fsSL "https://github.com/ogulcancelik/herdr/releases/download/${version_ref}/${asset}" -o "$tmp"; then
+  if ! with_retry curl -fsSL --connect-timeout 20 "https://github.com/ogulcancelik/herdr/releases/download/${version_ref}/${asset}" -o "$tmp"; then
     rm -f "$tmp"
-    die "Could not download the official Herdr ${version_ref} ${asset} release."
+    warn "Could not download the official Herdr ${version_ref} ${asset} release."
+    return 1
   fi
   actual="$(sha256_file "$tmp" | tr '[:upper:]' '[:lower:]')"
   expected="$(printf '%s' "$expected" | tr '[:upper:]' '[:lower:]')"
   if [[ "$actual" != "$expected" ]]; then
     rm -f "$tmp"
-    die "Herdr checksum mismatch for ${asset}: expected ${expected}, got ${actual}."
+    warn "Herdr checksum mismatch for ${asset}: expected ${expected}, got ${actual}."
+    return 1
   fi
   mkdir -p "$HOME/.local/bin"
-  install -m 0755 "$tmp" "$HOME/.local/bin/herdr"
+  # Beside it, then renamed: a running Herdr cannot be written over.
+  if ! { install -m 0755 "$tmp" "$HOME/.local/bin/herdr.new" && mv -f "$HOME/.local/bin/herdr.new" "$HOME/.local/bin/herdr"; }; then
+    rm -f "$tmp" "$HOME/.local/bin/herdr.new"
+    return 1
+  fi
   rm -f "$tmp"
   export PATH="$HOME/.local/bin:$PATH"
   info "installed official Herdr ${version_ref} (${asset}, SHA-256 verified)"
@@ -406,17 +452,20 @@ ensure_full_rig() {
     info "pi ${PI_VERSION#v} present, skipping"
   else
     info "installing/updating official Pi (pi-coding-agent) @ ${PI_VERSION} (pinned; override GOPILOT_PI_VERSION)…"
-    npm i -g --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSION}"
-    [[ "$(pi --version 2>/dev/null | awk 'NR == 1 { print $NF }')" == "${PI_VERSION#v}" ]] \
-      || die "Pi install did not yield pinned version ${PI_VERSION#v}."
+    with_retry npm i -g --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSION}" || true
+    hash -r
+    if [[ "$(pi --version 2>/dev/null | awk 'NR == 1 { print $NF }')" != "${PI_VERSION#v}" ]]; then
+      warn "Pi ${PI_VERSION#v} could not be installed; Claude sessions work without it."
+      add_todo "Optional: run this again to install Pi."
+    fi
   fi
 
-  if have herdr && [[ "$(herdr --version 2>/dev/null | awk '{print $NF}')" == "${HERDR_VERSION#v}" ]]; then
+  if herdr_is_current; then
     info "herdr ${HERDR_VERSION#v} present, skipping"
   else
     info "installing Herdr ${HERDR_VERSION#v} from the official GitHub release…"
-    install_herdr_official
-    have herdr || die "Herdr installed but is not on PATH."
+    install_herdr_official || warn "Herdr could not be installed."
+    hash -r
   fi
 
   persist_path_entries
@@ -436,11 +485,10 @@ ensure_frontier_clis() {
     info "claude $(claude_version) present, skipping"
   else
     info "installing Claude Code ${CLAUDE_VERSION} for the current user"
-    npm install -g "@anthropic-ai/claude-code@${CLAUDE_VERSION}" \
+    with_retry npm install -g "@anthropic-ai/claude-code@${CLAUDE_VERSION}" \
       || warn "Claude Code could not be downloaded."
     hash -r
-    have claude || die "Claude Code is not installed. Check the internet connection and run this again."
-    if ! claude_is_current; then
+    if have claude && ! claude_is_current; then
       warn "Claude Code $(claude_version) is still the one that starts; Go-pilot needs ${CLAUDE_VERSION} or newer."
       add_todo "Update or remove the older Claude Code at $(command -v claude), then run this again."
     fi
@@ -450,8 +498,12 @@ ensure_frontier_clis() {
     info "codex present ($(codex --version 2>/dev/null | head -1)), skipping"
   else
     info "installing Codex CLI for the current user"
-    npm install -g "@openai/codex@${CODEX_VERSION}"
-    have codex || die "Codex CLI installed but 'codex' is not on PATH."
+    with_retry npm install -g "@openai/codex@${CODEX_VERSION}" || true
+    hash -r
+    if ! have codex; then
+      warn "Codex CLI could not be installed; Claude sessions work without it."
+      add_todo "Optional: run this again to install Codex CLI."
+    fi
   fi
 
   info "Subscription credentials are not collected by Go-pilot. Run each CLI once to sign in."
@@ -470,14 +522,18 @@ install_verified_herdr_skill() {
   [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || die "Herdr skill lock has an invalid SHA-256."
 
   tmp="$(mktemp)"
-  if ! curl -fsSL "$url" -o "$tmp"; then
+  if ! with_retry curl -fsSL --connect-timeout 20 "$url" -o "$tmp"; then
     rm -f "$tmp"
-    die "Could not download the locked official Herdr skill."
+    warn "The Herdr skill could not be downloaded; sessions work without it."
+    add_todo "Optional: run this again to add the Herdr skill."
+    return 0
   fi
   actual="$(sha256_file "$tmp")"
   if [[ "$actual" != "$expected" ]]; then
     rm -f "$tmp"
-    die "Official Herdr skill checksum mismatch: expected ${expected}, got ${actual}."
+    warn "Official Herdr skill checksum mismatch, not installed: expected ${expected}, got ${actual}."
+    add_todo "Optional: run this again to add the Herdr skill."
+    return 0
   fi
 
   for destination in \
@@ -494,7 +550,6 @@ install_verified_herdr_skill() {
 ensure_agent_integrations() {
   [[ "$FULL" == "1" ]] || return 0
   log "Official Herdr integrations + agent command skills"
-  have herdr || die "Herdr is required before its agent integrations can be installed."
   have node || die "Node is required to merge Pi resources safely."
 
   # Herdr intentionally refuses to guess Pi's global resource root when the
@@ -507,10 +562,9 @@ ensure_agent_integrations() {
   # nothing except change the user's Claude settings.
   local integration
   for integration in pi codex; do
+    have herdr || break
     if herdr integration install "$integration" >/dev/null; then
       info "installed Herdr ${integration} integration"
-    elif [[ "$ONE_CLICK" == "1" ]]; then
-      die "Herdr could not install its ${integration} integration."
     else
       warn "Herdr could not install its ${integration} integration."
       add_todo "Run: herdr integration install ${integration}"
@@ -518,8 +572,12 @@ ensure_agent_integrations() {
   done
 
   install_verified_herdr_skill
-  node scripts/install-pi-resources.mjs "$HOME/.pi/agent/settings.json" "$PWD"
-  info "registered Go-pilot's Pi skills and tool-call repair extension globally"
+  if node scripts/install-pi-resources.mjs "$HOME/.pi/agent/settings.json" "$PWD"; then
+    info "registered Go-pilot's Pi skills and tool-call repair extension globally"
+  else
+    warn "Pi's settings could not be changed; Claude sessions work without it."
+    add_todo "Optional: look at ~/.pi/agent/settings.json, then run this again."
+  fi
 }
 
 # Go-pilot's own workflow skill, for Claude Code and for Codex and Pi (which both
@@ -772,8 +830,6 @@ ensure_orchestrator() {
     *) add_todo "Add ~/.local/bin to PATH (pi-delegate lives there)." ;;
   esac
 
-  install_gopilot_command
-
   # 2) Pi "ikey" provider config (never clobbers an existing models.json).
   local picfg="$HOME/.pi/agent/models.json"
   if [[ -f deploy/pi-models.ikey.json ]]; then
@@ -804,8 +860,9 @@ ensure_orchestrator() {
 
 # A two-line script instead of a symlink: Node compares the started path with the
 # real one, and the file in the repository is not marked executable.
+COMMAND_MARKER="# Go-pilot command, written by install.sh"
 install_gopilot_command() {
-  local target="$HOME/.local/bin/gopilot" marker="# Go-pilot command, written by install.sh" quoted
+  local target="$HOME/.local/bin/gopilot" marker="$COMMAND_MARKER" quoted
   if [[ -e "$target" || -L "$target" ]] && ! grep -qF "$marker" "$target" 2>/dev/null; then
     if [[ "$(readlink "$target" 2>/dev/null || true)" != */bin/gopilot.mjs ]]; then
       warn "$target exists and is not Go-pilot's; leaving it as it is."
@@ -1031,29 +1088,19 @@ validate_one_click() {
   [[ "$ONE_CLICK" == "1" ]] || return 0
   log "Final one-click acceptance gate"
   local failed=0 item
-  for item in node git pi herdr claude codex; do
+  for item in node git; do
     if have "$item"; then info "OK   $item"
     else warn "MISS $item"; failed=1; fi
   done
-  [[ -f deploy/.env ]] || { warn "MISS deploy/.env"; failed=1; }
-  [[ -x "$HOME/.local/bin/gopilot" ]] || { warn "MISS gopilot command"; failed=1; }
-  gateway_key_ok || { warn "INVALID WORKHORSE_GATEWAY_KEY (leave it empty or fix it in deploy/.env)"; failed=1; }
-  for item in \
-    "$HOME/.pi/agent/skills/herdr/SKILL.md" \
-    "$HOME/.claude/skills/herdr/SKILL.md" \
-    "${CODEX_HOME:-$HOME/.codex}/skills/herdr/SKILL.md"; do
-    [[ -f "$item" ]] || { warn "MISS $item"; failed=1; }
+  # Sessions work without these; what is missing is in the TODO list.
+  for item in pi codex; do
+    if have "$item"; then info "OK   $item"; else info "not installed: $item (optional)"; fi
   done
-  herdr integration status | grep -qE '^pi: (current|installed)' \
-    || { warn "MISS Herdr Pi integration"; failed=1; }
-  herdr integration status | grep -qE '^codex: (current|installed)' \
-    || { warn "MISS Herdr Codex integration"; failed=1; }
-  grep -qF '.pi/skills' "$HOME/.pi/agent/settings.json" \
-    || { warn "MISS Go-pilot Pi skills registration"; failed=1; }
-  grep -qF 'tool-call-repair.ts' "$HOME/.pi/agent/settings.json" \
-    || { warn "MISS Pi tool-call repair registration"; failed=1; }
+  [[ -f deploy/.env ]] || { warn "MISS deploy/.env"; failed=1; }
+  [[ -z "$STILL_MISSING" ]] || failed=1
+  gateway_key_ok || { warn "INVALID WORKHORSE_GATEWAY_KEY (leave it empty or fix it in deploy/.env)"; failed=1; }
   [[ "$TEST_RESULT" == "passed" ]] || { warn "FAIL repository tests"; failed=1; }
-  [[ "$failed" == "0" ]] || die "Required acceptance checks failed. Fix the items above and re-run setup."
+  [[ "$failed" == "0" ]] || die "${STILL_MISSING:-A required part} is missing. Check the internet connection, then open Go-pilot again, or setup if Go-pilot is not there yet."
   info "All required local components are ready. Account sign-in is the only remaining interactive step."
 }
 
@@ -1064,7 +1111,7 @@ final_report() {
   compose_v="$(docker compose version --short 2>/dev/null || echo 'absent')"
 
   printf '\n\033[1;32m========================================\033[0m\n'
-  if [[ "$DOCTOR" == "1" && ${#TODOS[@]} -gt 0 ]]; then
+  if [[ -n "$STILL_MISSING" || ( "$DOCTOR" == "1" && ${#TODOS[@]} -gt 0 ) ]]; then
     printf '\033[1;33m Go-pilot needs attention: see TODO below\033[0m\n'
   else
     printf '\033[1;32m ✅ Go-pilot ready\033[0m\n'
@@ -1097,9 +1144,14 @@ main() {
   log "Go-pilot installer — detected OS: $OS"
   [[ "$DOCTOR" = "1" ]] && run_doctor
 
+  if [[ "$FULL" == "1" ]]; then
+    mkdir -p "$(dirname "$PENDING")"
+    : > "$PENDING"
+  fi
+  # Before anything that needs the internet: every session calls this command.
+  install_gopilot_command
+
   ensure_node
-  ensure_docker
-  ensure_compose
   ensure_full_rig
   ensure_frontier_clis
   ensure_agent_integrations
@@ -1110,6 +1162,11 @@ main() {
   ensure_env
   ensure_orchestrator
   ensure_windows_git_settings
+  settle_pending
+
+  # Only for the optional Mem0 memory.
+  ensure_docker
+  ensure_compose
   ensure_mem0_src
   bring_up_services
 
@@ -1118,6 +1175,8 @@ main() {
   validate_one_click
 
   final_report
+  [[ -z "$STILL_MISSING" ]] \
+    || die "The installation is not finished: $STILL_MISSING is missing. Check the internet connection and open Go-pilot again; it goes on where it stopped."
 }
 
 # Run main only when executed directly — sourcing (for tests) defines the

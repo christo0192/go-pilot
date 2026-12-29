@@ -55,8 +55,12 @@ $package = Get-Content -Raw (Join-Path $RepoWindowsPath 'package.json') | Conver
 
 # Keeps the Linux user services alive with no window open. It needs root, which
 # only the Windows side has without a password.
-& wsl.exe -d $Distro -u root --exec loginctl enable-linger $LinuxUser
-if ($LASTEXITCODE -ne 0) {
+# An older launcher takes any line on the error stream for a failure, so show none.
+$ErrorActionPreference = 'Continue'
+& wsl.exe -d $Distro -u root --exec loginctl enable-linger $LinuxUser 2>&1 | Out-Null
+$lingerCode = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+if ($lingerCode -ne 0) {
     Write-Warning 'Linux could not be told to keep sessions alive with no window open. Go-pilot works; leave its window open while Claude is busy.'
 }
 
