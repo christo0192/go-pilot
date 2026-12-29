@@ -32,7 +32,7 @@ function Test-Administrator {
   return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 function Set-Resume {
-  $cmd = 'cmd.exe /c ""{0}""' -f $BootstrapPath
+  $cmd = 'cmd.exe /c ""{0}" -Resume"' -f $BootstrapPath
   # A new Windows account does not have this key yet.
   $runOnce = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
   if (-not (Test-Path $runOnce)) { New-Item -Path $runOnce -Force | Out-Null }
@@ -105,6 +105,7 @@ try {
     # The options contain no spaces or quotes (see param), so they pass as they are.
     $options = @{}
     $forward = @()
+    if ($Resume) { $forward += '-Resume' }
     if ($SkipGatewayKey) { $forward += '-SkipGatewayKey' }
     if ($PSBoundParameters.ContainsKey('RepoUrl')) { $forward += '-RepoUrl', $RepoUrl }
     if ($MinFreeGB -gt 0) { $forward += '-MinFreeGB', "$MinFreeGB" }
@@ -147,6 +148,9 @@ try {
   Step 'Initializing Ubuntu'
   & wsl.exe -d $Distro -u root -- true
   if ($LASTEXITCODE -ne 0) {
+    if ($Resume) {
+      Stop-Setup 'Ubuntu does not start, also after a restart of Windows. Usually virtualization is switched off: ask the person who looks after your PC to switch it on in the BIOS, then open setup.cmd again.'
+    }
     Write-Host 'Ubuntu needs a Windows restart. Setup will resume after sign-in.' -ForegroundColor Yellow
     Set-Resume
     Restart-Computer -Confirm

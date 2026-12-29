@@ -482,10 +482,11 @@ test("after a rollback the next start does not install the same update again", {
   writeFileSync(config, JSON.stringify({ distro: "Ubuntu", linuxUser: "x", repoLinuxPath: "/x", repoWindowsPath: dir, updateChannel: "nightly", autoUpdate: true, autoStartVoice: false }));
   // A function named wsl.exe stands in for WSL: it accepts everything and succeeds.
   const act = (action) => {
-    const r = powershell(`function wsl.exe { $global:LASTEXITCODE = 0 }; & (Join-Path $env:APP 'GoPilot.ps1') -Action ${action} -Silent`, { APP: dir, LOCALAPPDATA: dir });
+    const r = powershell(`function wsl.exe { $global:LASTEXITCODE = 0; Write-Error 'why it stopped' }; & (Join-Path $env:APP 'GoPilot.ps1') -Action ${action} -Silent`, { APP: dir, LOCALAPPDATA: dir });
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(readFileSync(config, "utf8").replace(/^\uFEFF/, "")).autoUpdate;
   };
   assert.equal(act("Rollback"), false);
   assert.equal(act("Update"), true);
+  assert.match(readFileSync(join(dir, "Go-pilot/logs/launcher.log"), "utf8"), /why it stopped/, "the log the person is sent to has the reason");
 });

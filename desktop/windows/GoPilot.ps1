@@ -27,7 +27,13 @@ if ($Channel) {
 
 function Invoke-GoPilotWsl {
     param([Parameter(Mandatory)][string[]]$Arguments, [switch]$IgnoreExitCode)
-    & wsl.exe -d $Config.distro -u $Config.linuxUser --exec @Arguments | ForEach-Object { Write-Host $_ }
+    # Messages about what went wrong arrive on the error stream. They belong in the
+    # log the person is sent to, and must not end this script.
+    $ErrorActionPreference = 'Continue'
+    & wsl.exe -d $Config.distro -u $Config.linuxUser --exec @Arguments 2>&1 | ForEach-Object {
+        Write-Host "$_"
+        Write-LauncherLog "$_"
+    }
     $code = $LASTEXITCODE
     if (-not $IgnoreExitCode -and $code -ne 0) { throw "WSL command failed with exit code $code" }
     return $code
