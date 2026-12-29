@@ -1,4 +1,5 @@
 // What scripts/gopilot-pane.sh runs, and what it says when Claude has ended.
+import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readSync, readdirSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { isFolder } from "./folders.mjs";
@@ -38,10 +39,12 @@ function holdsMessage(file) {
 
 // Claude can write a file with only a title in it before the first message.
 // Such a conversation cannot be continued by its id.
-export function hasConversation(projectsDir, id) {
+export const hasConversation = (projectsDir, id) => conversationFiles(projectsDir, id).some(holdsMessage);
+
+function conversationFiles(projectsDir, id) {
   let folders = [];
   try { folders = readdirSync(projectsDir); } catch {}
-  return folders.some((folder) => holdsMessage(join(projectsDir, folder, `${id}.jsonl`)));
+  return folders.map((folder) => join(projectsDir, folder, `${id}.jsonl`)).filter((file) => existsSync(file));
 }
 
 // Can this session start, and how? Changes nothing.
@@ -58,7 +61,9 @@ export async function preflight(rec, { accounts } = {}) {
   if (!found && rec.turns > 0) {
     return { ok: false, why: "conversation", text: `The conversation of "${rec.name}" was not found, so it was not opened.\nTo start a new one in the same folder, press n in Home, or run: gopilot new <folder>` };
   }
-  return { ok: true, account, resume: found };
+  // Nor can its id be used for a new one: Claude says it is already in use.
+  const taken = !found && conversationFiles(account.projectsDir, rec.conversation).length > 0;
+  return { ok: true, account, resume: found, conversation: taken ? randomUUID() : rec.conversation };
 }
 
 const NO_CLAUDE = "Claude Code was not found on this computer, so the session did not start. Nothing is lost.\nTo see what is missing, run: gopilot doctor";
@@ -90,13 +95,14 @@ export async function plan(name, pid, deps = {}) {
       ...(ready.account.configDir ? [`CLAUDE_CONFIG_DIR=${ready.account.configDir}`] : []),
       `GOPILOT_SESSION=${name}`, `TMPDIR=${tmp}`, `CLAUDE_CODE_TMPDIR=${tmp}`, "DISABLE_AUTOUPDATER=1",
       ...scope,
-      "claude", ready.resume ? "--resume" : "--session-id", rec.conversation, "--name", name,
+      "claude", ready.resume ? "--resume" : "--session-id", ready.conversation, "--name", name,
       "--settings", settingsFile,
       // A missing text must not keep a session from opening.
       ...(existsSync(workflow) ? ["--append-system-prompt-file", workflow] : []),
     ];
     const still = updateSession(name, (r) => ({
       turn: "idle",
+      conversation: ready.conversation,
       cutOff: ready.resume && (r.cutOff === true || r.turn !== "idle"),
     }));
     if (still?.want !== "open") { unlock(runLock(name), pid); return { ok: false, text: `"${name}" was closed while it was starting.` }; }

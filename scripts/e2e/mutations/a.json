@@ -115,6 +115,12 @@
  },
  {
   "file": "src/sessions/plan.mjs",
+  "find": "taken ? randomUUID() : rec.conversation",
+  "replace": "rec.conversation",
+  "test": "src/sessions/plan.test.mjs"
+ },
+ {
+  "file": "src/sessions/plan.mjs",
   "find": "return { lastEnd: { reason: told",
   "replace": "return { ...(code === 0 ? { want: \"closed\" } : {}), lastEnd: { reason: told",
   "test": "src/sessions/plan.test.mjs"

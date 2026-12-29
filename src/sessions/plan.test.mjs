@@ -82,6 +82,20 @@ test("which conversation: continue, start again, or stop and say so", async () =
   assert.equal(getSession("talk").cutOff, false);
 });
 
+test("a file without a message: Claude refuses its id, so the session starts with a new one", async () => {
+  for (const name of ["cleared", "early-kill"]) {
+    const rec = make(name);
+    accounts.addConversation(rec.conversation, '{"type":"mode","mode":"normal"}\n');
+    const done = await planned(name);
+    const id = getSession(name).conversation;
+    assert.notEqual(id, rec.conversation, name);
+    assert.ok(done.command.join(" ").includes(`claude --session-id ${id}`), name);
+  }
+  const rec = make("no-file");
+  await planned("no-file");
+  assert.equal(getSession("no-file").conversation, rec.conversation, "without a file the id is still free");
+});
+
 test("folder gone, account gone, closed or unknown: a sentence, no command", async () => {
   make("moved", { project: join(home, "gone") });
   make("orphan", { account: "old" });
