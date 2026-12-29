@@ -111,6 +111,8 @@ export async function noConversationYet() {
   for (const [what, s, pid] of [["killed right after /clear", cleared, first?.pid], ["killed before its first message", fresh, second?.pid]]) {
     if (pid) process.kill(pid, "SIGKILL");
     await until(() => !sh(`ps -o pid= -p ${pid ?? 0}`), 10_000);
+    // The window's own script reports the end a moment later; an owner cannot press "open" faster than that.
+    await until(() => { try { return JSON.parse(gopilot("list", "--json").out).sessions.find((x) => x.name === s.name)?.running === false; } catch { return false; } }, 5000);
     const r = gopilot("open", s.name);
     await until(() => isBack(s), 40_000, 300);
     shot(s.pane, `reopened-${s.name}`);
@@ -123,7 +125,6 @@ export async function noConversationYet() {
 // After a power cut the number in an old lock can belong to a different, living program (M9).
 export async function staleLock() {
   const dir = join(process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid()}`, "gopilot"), list = () => existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String) : [];
-  const other = spawn("sleep", ["600"], { stdio: "ignore" });
   // The lock of a running `gopilot restore`: the file that names a process with "restore" on its command line.
   const holder = () => {
     for (const f of list()) {
@@ -141,6 +142,9 @@ export async function staleLock() {
     await until(() => child.signalCode || child.exitCode !== null, 5000);
     if (left && !existsSync(left.file)) left = null;
   }
+  // Started later than the owner of the lock, as after a real restart: a lock is known by number and start time together.
+  await sleep(100);
+  const other = spawn("sleep", ["600"], { stdio: "ignore" });
   if (left) writeFileSync(left.file, left.text.replaceAll(new RegExp(`\\b${left.pid}\\b`, "g"), String(other.pid)));
   mark("P3", "an old lock was left behind and now names a living other program", left !== null, "=", true, "", left ? "" : `files seen: ${list().join(" ")}`);
   const r = gopilot("restore", "--json");

@@ -91,7 +91,8 @@ const [step, ...args] = process.argv.slice(2);
 if (!STEPS[step]) { console.error(`steps: ${Object.keys(STEPS).join(" ")}`); process.exit(2); }
 try {
   if (step !== "verdict") note(`\n===== step ${step} ${args.join(" ")}`);
-  process.exit((await STEPS[step](...args)) ?? 0);
+  const code = await STEPS[step](...args);
+  process.exit(step === "verdict" ? code : 0);
 } catch (error) {
   // A step that breaks is a failed step; the later steps still run and show what they can.
   mark("STEP", `step ${step} ran to its end`, false, "=", true, "", error.stack?.split("\n").slice(0, 4).join(" "));

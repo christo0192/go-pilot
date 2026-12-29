@@ -25,6 +25,8 @@ export async function accountsApart() {
   mark("P4", "after the move: answers", ms !== null, "=", true);
   mark("P4", "after the move: uses the other login and keeps the conversation", call?.token === fingerprint(tokenFor(other)) && call?.allMarks.includes(`MARK-UP${s.i}`), "=", true);
   gopilot("move", s.name, s.account);
+  refreshPanes([s]);
+  mark("P4", "after moving back: at a prompt", (await toPrompt(s.pane, `${s.name}-moved-back`)).ok, "=", true);
   const [c] = claudeOf(s);
   mark("P4", "record after moving back", record(s.name)?.account, "=", s.account, "", c?.configDir ?? "");
 }
@@ -43,6 +45,7 @@ export async function nothingLeaked(extraFolder) {
   mark("P4", "control: the search finds login and address inside the account folders", new Set(own.hits.map((h) => h.split(" in ")[0])).size, "=", 4);
   const roots = [HOME, "/tmp", "/var/tmp", REPO, INSTALL, OUT, process.env.XDG_RUNTIME_DIR, extraFolder].filter(Boolean);
   const found = searchFiles([...new Set(roots)], words, names.map(accountDir), (p) => p.includes(`${join("node_modules", "@")}`) || /\/\.npm\/_cacache$/.test(p));
+  saveOut("leak-places.txt", `${found.around.join("\n")}\n`); // the words themselves are masked
   mark("P4", `login or address anywhere else (${found.files} files searched)`, found.hits.length, "=", 0, "", found.hits.slice(0, 6).join(" ; "));
   mark("P4", "files searched", found.files, ">=", 200);
 }
