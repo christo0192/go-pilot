@@ -22,8 +22,7 @@ for cli in claude codex pi; do
 done
 
 echo
-echo "Go-pilot is ready. Claude Code and Codex use subscription login."
-echo "In this Herdr terminal, run 'claude' and 'codex' once to sign in."
+echo "Go-pilot is ready. On its Home screen, press a to add your Claude account."
 echo
 
 exec bash "$PWD/scripts/gopilot-session.sh" attach

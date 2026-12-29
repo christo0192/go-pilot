@@ -2,7 +2,7 @@
 # ===========================================================================
 #  Go-pilot one-click setup for macOS.
 #  Double-click this file in Finder (it opens its own Terminal window, which
-#  BECOMES the herdr terminal at the end). One key paste, then unattended:
+#  BECOMES the herdr terminal at the end). One optional key, then unattended:
 #    - Homebrew (if missing — Apple requires your macOS password ONCE for this)
 #    - Node 22+, git, Docker Desktop (launched + waited on), herdr, Pi
 #    - clones the repo to ~/Go-pilot and runs install.sh --one-click
@@ -16,13 +16,12 @@ echo " ============================================================"
 echo "  Go-pilot one-click setup (macOS)"
 echo " ============================================================"
 echo
-echo "  Paste your WORKHORSE_GATEWAY_KEY (the one key the workhorse"
-echo "  models need). Input is hidden and the key is never stored by this launcher."
+echo "  Optional: a WORKHORSE_GATEWAY_KEY switches on the extra worker models."
+echo "  Claude Code sessions work without it. No key? Press Enter to skip."
 echo
-read -r -s -p "  Key: " GOPILOT_WORKHORSE_KEY
+read -r -s -p "  Key (hidden), or Enter to skip: " GOPILOT_WORKHORSE_KEY
 echo
-[ -n "$GOPILOT_WORKHORSE_KEY" ] || { echo "  A key is required for a ready workhorse plane."; exit 1; }
-export GOPILOT_WORKHORSE_KEY
+if [ -n "$GOPILOT_WORKHORSE_KEY" ]; then export GOPILOT_WORKHORSE_KEY; else unset GOPILOT_WORKHORSE_KEY; fi
 
 fail() { echo; echo "  Setup stopped: $*"; echo; read -r -p "Press Enter to close..." _; exit 1; }
 

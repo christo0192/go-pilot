@@ -138,3 +138,16 @@ doesn't validate names against PI_BUILTIN_TOOLS. Revisit if these surface at sca
 - Interface-stable additive change: added plan.provider/plan.version to the
   coordinator via resolveModel() best-effort (try/catch → null) so config drift
   never crashes a run; field-specific test assertions meant no consumer broke.
+
+## M002 - several Claude Code sessions side by side (2026-12-29)
+- systemd accepts a memory limit even where it cannot apply it. Start a small program and read `memory.max` instead.
+- Lowering the ceiling of a slice below what it uses kills programs at once. Set it only while the slice is empty.
+- Claude Code 2.1.358: PermissionRequest fires at once, Notification about 6 s later. Esc fires `Interrupt`, never `Stop`.
+- `lstat` below a plain file gives ENOTDIR on Linux; `throwIfNoEntry: false` hides only ENOENT. Green on Windows, broken
+  on Linux. A catch-all around it turned the error into "nothing to import".
+- A lock held through a file descriptor is inherited by every child program. Start children with `9>&-`.
+- A mark written on an exit code is a guess about the reason. Use the event that names the reason.
+- `git add` for a fingerprint writes objects into the user's `.git`. Point GIT_OBJECT_DIRECTORY to a temporary folder.
+- `cancelled` jobs appear as `fail` in `gh pr checks`. Read the job's conclusion before you call a check red.
+- workflow_dispatch works only once the file is on the default branch. Use a draft pull request to start a new workflow.
+- Reading found the shutdown and lock problems; running the real programs on Linux found the import problem. Do both.

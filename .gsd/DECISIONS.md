@@ -245,3 +245,16 @@ hook cannot run. It is a seat belt, not a wall.
 ## D45 - Heavy simulations live in their own workflow, `E2E` (2026-12-29)
 The updater waits for a green `CI` run on main. A lost hosted runner must not block updates, so the memory and WSL
 simulations run separately. A merge needs both green.
+
+## D46 - The workflow ships as the skill `gopilot-auto` (2026-12-29, user decision)
+A program (`auto.mjs`) keeps the steps, so the loop does not depend on the model's memory. Claude Code is sent back
+by a Stop hook, at most 3 times without progress. Codex and Pi have no such hook here; `drive` restarts them from
+outside. The program checks that proof exists and belongs to exactly the current code; it cannot judge its quality.
+
+## D47 - Only Claude's own end event or `gopilot close` closes a session (2026-12-29, measured)
+An exit code of 0 used to count as "closed by the user". A clean shutdown of Windows can give the same code, and the
+session would not have come back. Six ways of stopping real idle sessions from outside all give the reason "other".
+
+## D48 - "At least one" program is stopped at the ceiling, not "exactly one" (2026-12-29, measured)
+With two programs over the shared ceiling the kernel sometimes stops both, because the memory of the first is not back
+yet: 5 of 24 tries in WSL2, 16 of 24 on a GitHub runner. No setting was found that prevents it. The texts say so.
