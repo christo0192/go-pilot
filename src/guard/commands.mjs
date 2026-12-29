@@ -1,0 +1,411 @@
+// Walks through a parsed command and finds the first part the owner should be asked
+// about. Returns {group, reason} or null. It never runs anything from the command.
+import { posix as path } from "node:path";
+import { judgeGit } from "./git.mjs";
+import { curl, ghApi, wget } from "./http.mjs";
+import { GLOBS, describeRisk, plain, riskyTarget } from "./paths.mjs";
+import { UNKNOWN, Unclear, literal, parseShell } from "./shell.mjs";
+
+const DELETERS = new Set(["rm", "rmdir", "unlink", "shred"]);
+const PS_DELETERS = new Set(["remove-item", "ri", "rm", "del", "erase", "rd", "rmdir"]);
+const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "ash", "fish"]);
+const POWERSHELLS = new Set(["powershell", "pwsh"]);
+const INTERPRETERS = new Set(["python", "python3", "node", "ruby", "perl", "php", "deno", "bun"]);
+const DATABASES = new Set(["psql", "mysql", "mariadb", "sqlite3", "duckdb", "sqlcmd", "bq", "clickhouse-client", "supabase", "prisma", "wrangler"]);
+const SQL = /\b(?:drop\s+(?:table|database|schema|view|column|index|type|function|role|user|policy|trigger|materialized)|truncate\s+(?:table\b|["\w])|delete\s+from)\b/i;
+const LISTED = /(?:^|[^\w.-])(rm|rmdir|unlink|shred|remove-item|del|git|gh|npm|curl|wget|psql|terraform|kubectl|supabase|vercel|fly|flyctl|docker)(?![\w.-])/i;
+const SECRETS = /\.credentials\.json|accounts\/[^\s/]{1,64}\/settings\.json/;
+
+// Programs that start another program: which of their options take a value,
+// and how many plain words come before the command.
+const WRAPPERS = {
+  sudo: { value: "-u -g -h -p -C -T -r -t -D -R --user --group --host --prompt --chdir", assign: true },
+  doas: { value: "-u -C" },
+  env: { value: "-u -C --unset --chdir", assign: true },
+  timeout: { value: "-s -k --signal --kill-after", skip: 1 },
+  nice: { value: "-n --adjustment" },
+  ionice: { value: "-c -n -p --class --classdata" },
+  nohup: {}, coproc: {}, setsid: {}, builtin: {}, busybox: {}, rtk: {}, caffeinate: {},
+  stdbuf: { value: "-i -o -e" },
+  time: { value: "-f -o" },
+  command: { stop: ["-v", "-V"] },
+  exec: { value: "-a" },
+  xargs: { value: "-I -n -P -L -d -E -s -a --replace --max-args --max-procs --max-lines --delimiter --arg-file", list: true },
+  npx: { value: "-p --package" }, bunx: {}, uvx: { value: "--from" },
+};
+const LAUNCHERS = [ // "pnpm dlx vercel", "uv run psql"
+  { cmd: ["pnpm", "yarn", "npm"], word: ["dlx", "exec"] },
+  { cmd: ["uv", "poetry", "pipenv", "bundle"], word: ["run", "exec"] },
+];
+const BEHIND_DASHES = new Set(["dotenv", "doppler", "op", "mise", "direnv", "wsl"]); // "dotenv -- supabase db push"
+
+const deletion = (reason) => ({ group: "deletion", reason });
+const union = (a, b) => { const all = [...new Set([...a, ...b])]; return all.length > 4 ? [null] : all; };
+const isDeleter = (word) => DELETERS.has(path.basename(plain(word ?? "")));
+
+export function judgeCommand(text, ctx, { ps = false } = {}) {
+  if (SECRETS.test(text)) return { group: "secrets", reason: "uses a file that holds the login of one of your Claude accounts" };
+  try {
+    return new Walk(ctx).text(text, { cwds: [ctx.cwd], ps });
+  } catch (error) {
+    // Text a shell would refuse, or that is nested absurdly deep: ask if a listed word is in it.
+    if (!(error instanceof Unclear) && !(error instanceof RangeError)) throw error;
+    const word = LISTED.exec(text)?.[1];
+    return word ? deletion(`could not be read fully by Go-pilot, and "${word}" is in it. Look at it before you allow it`) : null;
+  }
+}
+
+class Walk {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.depth = 0;
+  }
+
+  // Text for a shell. A new shell knows no variables; eval and trap know those of `from`.
+  text(text, { cwds, ps = false, remote = false, from = null }) {
+    if ((this.depth += 1) > 8) throw new Unclear("nested too deeply");
+    const items = parseShell(text, { ps });
+    const counts = new Map(from?.counts);
+    countAssignments(items, counts);
+    const found = this.items(items, { cwds, ps, remote, counts, scope: { vars: new Map(), up: from?.scope ?? null }, strict: false, moved: from?.moved });
+    this.depth -= 1;
+    return found;
+  }
+
+  items(items, st) {
+    const blocks = [];
+    let pipe = [];
+    let last = null;
+    let chain = { first: true, before: st.cwds, names: [] };
+    // After "a && b;" it is not known whether b ran.
+    const endChain = (sure) => {
+      if (!sure && !st.strict) {
+        st.cwds = union(chain.before, st.cwds);
+        for (const name of chain.names) st.scope.vars.set(name, null);
+      }
+      chain = { first: true, before: st.cwds, names: [] };
+    };
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (item.k === "sep") {
+        if (item.op === "|") { if (last) pipe.push(last); } else pipe = [];
+        if (item.op === "||") endChain(["exit", "return"].includes(literal(items[i + 1]?.words?.[0] ?? [{}])));
+        else if (item.op === ";" || item.op === "&") endChain(false);
+        last = null;
+      } else if (item.k === "open") {
+        endChain(false);
+        blocks.push({ op: item.op, cwds: st.cwds });
+        st.scope = { vars: new Map(), up: st.scope };
+      } else if (item.k === "close") {
+        endChain(false);
+        const block = blocks.pop();
+        if (block) {
+          const { vars, up } = st.scope;
+          st.scope = up;
+          // The block may not have run, or ran in its own shell.
+          if (block.op !== "(") for (const name of vars.keys()) up.vars.set(name, null);
+          st.cwds = block.op === "(" ? block.cwds : union(block.cwds, st.cwds);
+        }
+        chain.before = st.cwds;
+      } else {
+        const found = this.command(item, st, pipe, chain);
+        if (found) return found;
+        last = item;
+        chain.first = false;
+      }
+    }
+    return null;
+  }
+
+  command(item, st, pipe, chain) {
+    for (const word of [...item.words, ...item.here]) {
+      for (const part of word) {
+        const found = part.cmds && this.items(part.cmds, { ...st, scope: { vars: new Map(), up: st.scope } });
+        if (found) return found;
+      }
+    }
+    if (!item.words.length) return null;
+    let words = item.words;
+    const declares = ["export", "declare", "local", "readonly", "typeset"].includes(literal(words[0]));
+    let at = declares ? 1 : 0;
+    const values = [];
+    for (; at < words.length; at += 1) {
+      const name = /^([A-Za-z_]\w*)(\+?)=/.exec(typeof words[at][0] === "string" ? words[at][0] : "");
+      if (!name) break;
+      values.push([name[1], name[2] ? null : this.value([words[at][0].slice(name[0].length), ...words[at].slice(1)], st)]);
+    }
+    if (at === words.length) {
+      for (const [name, value] of values) {
+        st.scope.vars.set(name, st.counts.get(name) > 1 || pipe.length ? null : value);
+        if (!chain.first) chain.names.push(name);
+      }
+      return null;
+    }
+    if (declares) return null;
+    words = words.slice(at);
+    if (st.ps && words.length > 2 && literal(words[1]) === "=") words = words.slice(2); // $x = Remove-Item y
+
+    const args = words.map((w) => this.expand(w, st));
+    if (args[0].includes(UNKNOWN)) {
+      const inner = words[0].flatMap((p) => p.cmds ?? []).flatMap((x) => x.words ?? []);
+      if (inner.some((w) => isDeleter(literal(w)))) return deletion("deletes files, but which ones is only known when the command runs");
+    }
+    const feed = [...item.here.map((w) => this.expand(w, st)), ...pipe.flatMap((c) => this.printed(c, st))].map(plain);
+    return this.run(args, st, { feed, chain });
+  }
+
+  // What "echo text |" or "cat <<END |" hands to the next command.
+  printed(cmd, st) {
+    const [name, ...rest] = cmd.words.map((w) => plain(this.expand(w, st)));
+    if (name === "echo" || name === "printf") return [rest.join(" ").replace(/\\n/g, "\n")];
+    return cmd.here.map((w) => this.expand(w, st));
+  }
+
+  lookup(name, st) {
+    if (name === "~" || name === "HOME") return { text: this.ctx.home };
+    for (let scope = st.scope; scope; scope = scope.up) if (scope.vars.has(name)) return scope.vars.get(name);
+    if (name === "PWD" && st.cwds.length === 1 && st.cwds[0]) return { text: st.cwds[0] };
+    if (name === "TMPDIR" && !st.counts.has(name) && this.ctx.env.TMPDIR) return { text: this.ctx.env.TMPDIR };
+    return null;
+  }
+
+  // The value of NAME=..., or null when it is only known at run time.
+  value(parts, st) {
+    if (parts[0] === "") parts = parts.slice(1);
+    const cmd = parts.length === 1 && parts[0].cmds?.length === 1 ? parts[0].cmds[0] : null;
+    const name = cmd?.words?.length ? literal(cmd.words[0]) : null;
+    if (name === "pwd") return this.lookup("PWD", st);
+    if (name === "mktemp") {
+      const rest = cmd.words.slice(1).map((w) => this.expand(w, st));
+      if (rest.some((w) => /^(-p|--tmpdir)/.test(w))) return null;
+      const template = rest.find((w) => !w.startsWith("-"));
+      if (template && !rest.some((w) => /^-\w*t/.test(w))) {
+        return template.includes(UNKNOWN) || !template.startsWith("/") ? null : { text: template, fragile: true };
+      }
+      return { text: `${this.ctx.env.TMPDIR ?? "/tmp"}/mktemp-result`, fragile: true };
+    }
+    const text = parts.length ? this.expand(parts, st) : "";
+    return text.includes(UNKNOWN) ? null : { text: plain(text) };
+  }
+
+  expand(word, st) {
+    let out = "";
+    let fragile = false;
+    for (const part of word) {
+      if (typeof part === "string") out += part;
+      else if (part.glob) out += GLOBS[part.glob];
+      else if (part.name) {
+        const value = this.lookup(part.name, st);
+        fragile ||= Boolean(value?.fragile);
+        out += value === null || (!part.quoted && part.name !== "~" && /[\s*?[]/.test(value.text)) ? UNKNOWN : value.text;
+      } else out += UNKNOWN;
+    }
+    if (fragile && /[\uE001-\uE004]/.test(out)) return UNKNOWN; // if mktemp failed, "$T"/* is /*
+    if (word[0]?.name === "~" && typeof word[1] === "string" && !word[1].startsWith("/")) return UNKNOWN; // ~someone
+    return out;
+  }
+
+  run(args, st, io, level = 0) {
+    if (level > 20) throw new Unclear("nested too deeply");
+    if (!args.length) return null;
+    const again = (rest, ioMore = {}, stMore = {}) => this.run(rest, { ...st, ...stMore }, { ...io, ...ioMore }, level + 1);
+    const shell = (text, more = {}) => this.text(plain(text), { cwds: st.cwds, remote: st.remote, ...more });
+    const command = plain(args[0]);
+    let name = command.replace(/^.*[/\\]/, "").replace(/\.exe$/i, "");
+    if (st.ps || /\.exe$/i.test(command)) name = name.toLowerCase();
+    const rest = args.slice(1);
+    const words = rest.map(plain);
+
+    if (name === "cd" || name === "pushd") return this.cd(rest, st, io.chain);
+    if (name === "popd") { st.cwds = [null]; return null; }
+    if (name === "set") { if (words.some((w) => /^-[a-z]*e/.test(w))) st.strict = true; return null; }
+    if (["read", "mapfile", "readarray", "unset", "getopts"].includes(name)) { for (const w of words) st.scope.vars.set(w, null); return null; }
+
+    if (st.ps && PS_DELETERS.has(name)) {
+      const what = words.filter((w) => !/^[-/]/.test(w)).slice(0, 3).join(", ").replaceAll(UNKNOWN, "...");
+      return deletion(`deletes ${what || "files"} on Windows`);
+    }
+    if (DELETERS.has(name)) return this.remove(name, rest, st, io);
+    if (name === "find") return this.find(rest, st, again);
+    if (name === "git") return judgeGit(rest, st, io, this.ctx);
+    if (name === "curl") return curl(rest);
+    if (name === "wget") return wget(rest);
+    if (name === "gh" && words[0] === "api") return ghApi(rest.slice(1));
+
+    if (name === "eval" || (st.ps && (name === "iex" || name === "invoke-expression"))) return shell(rest.join(" "), { ps: st.ps, from: st });
+    if (name === "trap") return words.length > 1 && !words[0].startsWith("-") ? shell(rest[0], { from: st }) : null;
+    if (SHELLS.has(name)) {
+      let at = words.findIndex((w) => /^-[a-z]*c[a-z]*$/.test(w));
+      if (at < 0) return words.some((w) => !w.startsWith("-")) ? null : this.fed(io, shell);
+      do at += /o$/.test(words[at]) ? 2 : 1; while (/^[-+]/.test(words[at] ?? ""));
+      return at < rest.length ? shell(rest[at]) : null;
+    }
+    if (name === "su") { const at = words.indexOf("-c"); return at >= 0 && at + 1 < rest.length ? shell(rest[at + 1]) : null; }
+    if (POWERSHELLS.has(name)) return this.powershell(rest, words, io, shell);
+    if (name === "cmd") {
+      const at = words.findIndex((w) => /^\/{1,2}[ck]$/i.test(w));
+      return at >= 0 ? shell(rest.slice(at + 1).join(" "), { ps: true }) : null;
+    }
+    if (name === "ssh") {
+      const at = afterOptions(words, "-B -b -c -D -E -e -F -I -i -J -L -l -m -O -o -p -Q -R -S -W -w") + 1;
+      const far = { cwds: [null], remote: true };
+      return at < rest.length ? shell(rest.slice(at).join(" "), far) : this.fed(io, (t) => shell(t, far));
+    }
+    if (name === "herdr") { // herdr pane run <pane> <command>
+      const at = words.indexOf("run");
+      return at > 0 && words[at - 1] === "pane" ? shell(rest.slice(at + 2).join(" "), { cwds: [null] }) : null;
+    }
+    if (name === "watch") return shell(rest.slice(afterOptions(words, "-n --interval")).join(" "));
+    if (name === "flock") {
+      const at = afterOptions(words, "-w -E --timeout --conflict-exit-code") + 1;
+      return words[at] === "-c" ? shell(rest[at + 1] ?? "") : again(rest.slice(at));
+    }
+    if (["docker", "podman", "kubectl", "docker-compose"].includes(name)) {
+      const at = words.findIndex((w) => w === "exec" || w === "run");
+      const start = at < 0 ? -1 : words.findIndex((w, i) => i > at + 1 && (isDeleter(w) || SHELLS.has(path.basename(w)) || DATABASES.has(w) || w === "find"));
+      if (start > 0) return again(rest.slice(start), {}, { cwds: [null], remote: true });
+    }
+    // Go-pilot's own "check" and "drive" run the command behind the dashes.
+    if (name === "node" && /(^|\/)auto\.mjs$/.test(words[0] ?? "") && ["check", "drive"].includes(words[1])) {
+      const at = words.indexOf("--");
+      return at < 0 ? null : again(rest.slice(at + 1));
+    }
+
+    const wrapper = Object.hasOwn(WRAPPERS, name) ? WRAPPERS[name] : null;
+    if (wrapper) {
+      let at = 0;
+      for (; at < words.length; at += 1) {
+        const w = words[at];
+        if (wrapper.stop?.includes(w)) return null;
+        if (name === "env" && /^(-S|--split-string)/.test(w)) return shell(rest.slice(at).join(" ").replace(/^(-S|--split-string=?)/, ""));
+        if (w === "--") { at += 1; break; }
+        if (w.startsWith("-") && w !== "-") { if (wrapper.value?.split(" ").includes(w)) at += 1; } else if (!(wrapper.assign && /^[A-Za-z_]\w*=/.test(w))) break;
+      }
+      return again(rest.slice(at + (wrapper.skip ?? 0)), wrapper.list ? { list: true } : {});
+    }
+    if (LAUNCHERS.some((l) => l.cmd.includes(name) && l.word.includes(words[0]))) return again(rest.slice(words[1] === "--" ? 2 : 1));
+    if (BEHIND_DASHES.has(name) && words.includes("--")) return again(rest.slice(words.indexOf("--") + 1));
+
+    if ((DATABASES.has(name) || INTERPRETERS.has(name)) && SQL.test([...words, ...io.feed].join("\n"))) {
+      return deletion("deletes data from a database (DROP, TRUNCATE or DELETE)");
+    }
+    const flagged = (flags) => words.some((w) => flags.some((f) => w === f || w.startsWith(`${f}=`)));
+    const rule = this.ctx.rules.commands.find((r) => r.cmd.split("|").includes(name) && hasWords(words, r.words)
+      && (!r.flags || flagged(r.flags)) && !(r.unless && flagged(r.unless)));
+    return rule && !words.includes("--help") ? { group: rule.group, reason: rule.says } : null;
+  }
+
+  // Commands that arrive on standard input.
+  fed(io, shell) {
+    for (const text of io.feed) {
+      const found = shell(text);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  powershell(rest, words, io, shell) {
+    if (words.some((w) => /^-e(nc|c|ncodedcommand)?$/i.test(w))) return deletion("runs a hidden (encoded) PowerShell command that Go-pilot cannot read");
+    let at = 0;
+    for (; at < words.length && words[at].startsWith("-") && words[at] !== "-"; at += 1) {
+      if (/^-c/i.test(words[at])) { at += 1; break; }
+      if (/^-f/i.test(words[at])) return null; // a script file
+      if (/^-(ex|ep|w|v|o|inp|config)/i.test(words[at])) at += 1;
+    }
+    if (at >= words.length || words[at] === "-") return this.fed(io, (t) => shell(t, { ps: true }));
+    return shell(rest.slice(at).join(" "), { ps: true });
+  }
+
+  cd(rest, st, chain) {
+    const to = rest.find((w) => !/^-[LPe]*$/.test(w)) ?? (rest.includes("-") ? UNKNOWN : this.ctx.home);
+    const next = union([], st.cwds.map((cwd) => (/[\uE000-\uE004]/.test(to) || (cwd === null && !to.startsWith("/")) ? null : path.resolve(cwd ?? "/", to))));
+    // Going to a folder that is there always works, so the old folder no longer counts.
+    if (chain.first && next.every((d) => d !== null && this.ctx.disk.isDir(d))) chain.before = next;
+    st.cwds = next;
+    return null;
+  }
+
+  risks(targets, st) {
+    const risks = [];
+    for (const target of targets) {
+      for (const cwd of st.cwds) {
+        const risk = riskyTarget(target, cwd, this.ctx);
+        if (risk) { risks.push(risk); break; }
+      }
+      if (risks.length > 20) break;
+    }
+    return risks;
+  }
+
+  remove(name, rest, st, io) {
+    if (io.list) return deletion("deletes files from a list that another command makes, so which ones is not known yet");
+    const targets = [];
+    let options = true;
+    for (let i = 0; i < rest.length; i += 1) {
+      const word = plain(rest[i]);
+      if (!options || !word.startsWith("-") || word.length === 1) targets.push(rest[i]);
+      else if (word === "--") options = false;
+      else if (word === "--help" || word === "--version") return null;
+      else if (name === "shred" && /^-[ns]$/.test(word)) i += 1;
+    }
+    if (!targets.length) return null;
+    if (st.remote) return deletion(`deletes ${targets.map(plain).slice(0, 3).join(", ").replaceAll(UNKNOWN, "...")} on another machine or inside a container`);
+    const risks = this.risks(targets, st);
+    return risks.length ? deletion(describeRisk(risks, this.ctx)) : null;
+  }
+
+  find(rest, st, again) {
+    const words = rest.map(plain);
+    let at = 0;
+    while (/^-[HLPO]/.test(words[at] ?? "")) at += 1;
+    const starts = [];
+    for (; at < words.length && !/^[-(!]/.test(words[at]); at += 1) starts.push(rest[at]);
+    const followsLinks = words.some((w) => w === "-L" || w === "-follow" || w === "-files0-from");
+    const removes = () => {
+      const within = (starts.length ? starts : ["."]).map((s) => `${s.replace(/\/+$/, "")}/${GLOBS["*"]}`);
+      if (!st.remote && !followsLinks && !this.risks(within, st).length) return null;
+      const where = starts.map(plain).join(", ").replaceAll(UNKNOWN, "...");
+      return deletion(`deletes every file that the search finds in ${!where || where === "." ? "this folder" : where}`);
+    };
+    for (; at < words.length; at += 1) {
+      if (words[at] === "-delete") { const found = removes(); if (found) return found; }
+      if (!/^-(exec|execdir|ok|okdir)$/.test(words[at])) continue;
+      let end = at + 1;
+      while (end < words.length && words[end] !== ";" && !(words[end] === "+" && words[end - 1] === "{}")) end += 1;
+      const inner = rest.slice(at + 1, end);
+      const found = isDeleter(inner[0]) ? removes() : again(inner.map((w) => (plain(w).includes("{}") ? UNKNOWN : w)), {}, { cwds: [null] });
+      if (found) return found;
+      at = end;
+    }
+    return null;
+  }
+}
+
+function countAssignments(items, counts) {
+  for (const item of items) {
+    if (item.k !== "cmd") continue;
+    for (const word of [...item.words, ...item.here]) {
+      const name = typeof word[0] === "string" && /^([A-Za-z_]\w*)\+?=/.exec(word[0])?.[1];
+      if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+      for (const part of word) if (part.cmds) countAssignments(part.cmds, counts);
+    }
+    if (item.words.length > 1 && literal(item.words[0]) === "for") counts.set(literal(item.words[1]), 2);
+  }
+}
+
+function afterOptions(words, valued) {
+  let at = 0;
+  while (words[at]?.startsWith("-")) at += valued.split(" ").includes(words[at]) ? 2 : 1;
+  return at;
+}
+
+// True when the plain words start with `wanted`. A word right after an option may be that option's value.
+export function hasWords(words, wanted) {
+  let found = 0;
+  for (let i = 0; i < words.length && found < wanted.length; i += 1) {
+    if (words[i].startsWith("-")) continue;
+    if (wanted[found].split("|").includes(words[i])) found += 1;
+    else if (!(i > 0 && words[i - 1].startsWith("-") && !words[i - 1].includes("="))) return false;
+  }
+  return found === wanted.length;
+}

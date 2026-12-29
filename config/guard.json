@@ -1,0 +1,32 @@
+{
+  "_comment": "Lists for the safety check in src/guard. Changing a list here takes effect with the next command Claude runs.",
+  "buildFolders": ["node_modules", "dist", "build", ".next", "coverage", ".cache", "__pycache__"],
+  "protectedBranches": ["main", "master", "production", "release"],
+  "commands": [
+    { "cmd": "gh", "words": ["pr", "merge"], "says": "merges a pull request on GitHub", "group": "production" },
+    { "cmd": "gh", "words": ["release", "create|delete|edit|upload|delete-asset"], "says": "changes a public release on GitHub", "group": "production" },
+    { "cmd": "gh", "words": ["workflow", "run"], "says": "starts a GitHub workflow, which may deploy", "group": "production" },
+    { "cmd": "gh", "words": ["pr", "comment"], "says": "posts a comment on a pull request that other people can read", "group": "people" },
+    { "cmd": "gh", "words": ["issue", "comment"], "says": "posts a comment on an issue that other people can read", "group": "people" },
+    { "cmd": "npm|pnpm|yarn|bun", "words": ["publish"], "unless": ["--dry-run"], "says": "publishes this package for everyone", "group": "production" },
+    { "cmd": "yarn", "words": ["npm", "publish"], "says": "publishes this package for everyone", "group": "production" },
+    { "cmd": "fly|flyctl", "words": ["deploy"], "says": "deploys to Fly, the live app", "group": "production" },
+    { "cmd": "vercel", "words": [], "flags": ["--prod", "--production"], "says": "deploys to the live Vercel site", "group": "production" },
+    { "cmd": "supabase", "words": ["db", "push"], "unless": ["--dry-run"], "says": "changes the online Supabase database", "group": "production" },
+    { "cmd": "supabase", "words": ["db", "reset"], "says": "deletes all data in the Supabase database and builds it again", "group": "deletion" },
+    { "cmd": "terraform|tofu", "words": ["apply"], "says": "changes live servers and services with Terraform", "group": "production" },
+    { "cmd": "terraform|tofu", "words": ["destroy"], "says": "deletes live servers and services with Terraform", "group": "production" },
+    { "cmd": "kubectl", "words": ["apply"], "unless": ["--dry-run"], "says": "changes the running Kubernetes cluster", "group": "production" },
+    { "cmd": "kubectl", "words": ["delete"], "says": "deletes things in the running Kubernetes cluster", "group": "production" },
+    { "cmd": "docker|podman", "words": ["volume", "rm|prune"], "says": "deletes Docker volumes, which hold data such as databases", "group": "deletion" },
+    { "cmd": "docker|podman", "words": ["system", "prune"], "flags": ["--volumes"], "says": "deletes Docker volumes, which hold data such as databases", "group": "deletion" },
+    { "cmd": "docker|podman", "words": ["compose", "down"], "flags": ["-v", "--volumes"], "says": "stops the containers and deletes their data", "group": "deletion" },
+    { "cmd": "docker-compose|podman-compose", "words": ["down"], "flags": ["-v", "--volumes"], "says": "stops the containers and deletes their data", "group": "deletion" }
+  ],
+  "mcp": {
+    "localServers": ["playwright", "puppeteer", "chrome-devtools", "claude-in-chrome", "mempalace", "memory", "mem0"],
+    "readWords": ["get", "list", "read", "search", "fetch", "query", "find", "status", "describe"],
+    "topicWords": ["slack", "notion", "calendar"],
+    "allowedTools": ["resolve-library-id"]
+  }
+}

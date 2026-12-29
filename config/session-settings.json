@@ -1,0 +1,57 @@
+{
+  "cleanupPeriodDays": 365,
+  "permissions": {
+    "ask": [
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git push origin main)",
+      "Bash(git push origin master)",
+      "Bash(git push origin production)",
+      "Bash(git push origin release)",
+      "Bash(gh pr merge *)",
+      "Bash(gh release create *)",
+      "Bash(gh release delete *)",
+      "Bash(gh release edit *)",
+      "Bash(gh release upload *)",
+      "Bash(gh workflow run *)",
+      "Bash(gh pr comment *)",
+      "Bash(gh issue comment *)",
+      "Bash(npm publish *)",
+      "Bash(fly deploy *)",
+      "Bash(vercel --prod *)",
+      "Bash(supabase db push *)",
+      "Bash(supabase db reset *)",
+      "Bash(terraform apply *)",
+      "Bash(terraform destroy *)",
+      "Bash(kubectl apply *)",
+      "Bash(kubectl delete *)"
+    ],
+    "deny": [
+      "Read(~/.local/share/gopilot/accounts/*/settings.json)",
+      "Read(//**/.credentials.json)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "timeout": 10, "command": "\"$HOME/.local/bin/gopilot\" _event start 2>/dev/null || true" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "timeout": 10, "command": "\"$HOME/.local/bin/gopilot\" _event prompt 2>/dev/null || true" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "timeout": 10, "command": "\"$HOME/.local/bin/gopilot\" _event stop 2>/dev/null || true" }] }],
+    "StopFailure": [{ "hooks": [{ "type": "command", "timeout": 10, "command": "\"$HOME/.local/bin/gopilot\" _event stop 2>/dev/null || true" }] }],
+    "Interrupt": [{ "hooks": [{ "type": "command", "timeout": 10, "command": "\"$HOME/.local/bin/gopilot\" _event stop 2>/dev/null || true" }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "timeout": 10, "command": "\"$HOME/.local/bin/gopilot\" _event notify 2>/dev/null || true" }] }],
+    "Notification": [{ "matcher": "permission_prompt", "hooks": [{ "type": "command", "timeout": 10, "command": "\"$HOME/.local/bin/gopilot\" _event notify 2>/dev/null || true" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "timeout": 10, "command": "\"$HOME/.local/bin/gopilot\" _event end 2>/dev/null || true" }] }],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 20,
+            "onFailure": "block",
+            "command": "\"$HOME/.local/bin/gopilot\" _guard 2>/dev/null || printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"ask\",\"permissionDecisionReason\":\"Go-pilot safety check could not run. Look at this yourself before you allow it.\"}}'"
+          }
+        ]
+      }
+    ]
+  }
+}
