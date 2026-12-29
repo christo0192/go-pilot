@@ -32,7 +32,7 @@ export function processStart(pid) {
   try { process.kill(pid, 0); } catch (err) { if (err.code !== "EPERM") return null; }
   if (process.platform === "win32") return "alive"; // only the unit tests run here
   try {
-    return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+    return execFileSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
   } catch { return null; }
 }
 
