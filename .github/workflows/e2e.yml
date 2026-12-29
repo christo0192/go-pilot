@@ -1,0 +1,118 @@
+name: E2E
+
+# The whole product with real programs: Claude Code, Herdr, systemd, WSL2, the installer and the gopilot commands.
+# Stand-ins: Anthropic's servers (scripts/e2e/fake-api.mjs), dummy logins built at run time, a program that takes N MB in
+# place of a build, and for the update a local git remote plus two GitHub API answers.
+# Kept apart from CI: the updater follows commits whose "CI" run is green, and a lost runner here must not stop updates.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sessions-e2e:
+    name: sessions-e2e (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [load-crash-accounts, asking-first]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: A new Linux user with nothing installed
+        run: sudo env GITHUB_RUN_ID="$GITHUB_RUN_ID" bash scripts/e2e/ubuntu-setup.sh "$PWD" "$(git rev-parse HEAD)"
+      - name: Install Go-pilot from nothing (install.sh --full)
+        run: |
+          own() { bash scripts/e2e/as-owner.sh "$@"; }
+          own git clone --quiet /home/owner/remote.git /home/owner/Go-pilot
+          own bash -c 'mkdir -p ~/e2e-out; cd ~/Go-pilot && bash install.sh --full 2>&1 | tee ~/e2e-out/install.txt'
+      - name: Can the measuring tools report a failure?
+        run: bash scripts/e2e/as-owner.sh node /home/owner/harness/scripts/e2e/selfcheck.mjs
+      - name: Eight sessions, memory, crash, accounts
+        if: matrix.part == 'load-crash-accounts'
+        run: |
+          step() { bash scripts/e2e/as-owner.sh node /home/owner/harness/scripts/e2e/sessions.mjs "$@"; }
+          for s in up p1 p4a p2 p3a crash p3b lock p4b; do step "$s"; done
+          step verdict SELF FIRST P1 P2 P3 P4
+      - name: Dangerous commands ask first
+        if: matrix.part == 'asking-first'
+        run: |
+          step() { bash scripts/e2e/as-owner.sh node /home/owner/harness/scripts/e2e/sessions.mjs "$@"; }
+          step start; step p6
+          step verdict SELF P6
+      - name: Collect the evidence
+        if: always()
+        run: |
+          mkdir -p evidence; sudo cp -r /home/owner/e2e-out evidence/ || true
+          sudo cp -r /home/owner/.local/state/gopilot evidence/state || true
+          sudo dmesg | tail -200 > evidence/dmesg.txt || true
+          sudo chown -R "$USER" evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "sessions-e2e-${{ matrix.part }}", path: evidence, retention-days: 14 }
+
+  mutations:
+    name: tests notice a removed feature
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          node scripts/e2e/mutate.mjs
+          node scripts/e2e/sessions.mjs verdict P7
+
+  wsl-e2e:
+    name: wsl-e2e (${{ matrix.part }})
+    runs-on: windows-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [load, crash]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: pwsh -NoProfile -File scripts/e2e/wsl.ps1 -Part ${{ matrix.part }}
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "wsl-e2e-${{ matrix.part }}", path: "${{ runner.temp }}/evidence", retention-days: 14 }
+
+  update-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: A new Linux user with nothing installed
+        run: sudo env GITHUB_RUN_ID="$GITHUB_RUN_ID" bash scripts/e2e/ubuntu-setup.sh "$PWD" "$(git rev-parse HEAD)"
+      - name: July version, own settings, update, eight sessions, rollback
+        run: |
+          update() { bash scripts/e2e/as-owner.sh node /home/owner/harness/scripts/e2e/update.mjs "$@"; }
+          step() { bash scripts/e2e/as-owner.sh node /home/owner/harness/scripts/e2e/sessions.mjs "$@"; }
+          update old; update change; update update
+          step up
+          update rollback
+          step verdict P5 FIRST
+      - name: Collect the evidence
+        if: always()
+        run: |
+          mkdir -p evidence; sudo cp -r /home/owner/e2e-out evidence/ || true
+          sudo cp -r /home/owner/.local/state/gopilot evidence/state || true
+          sudo chown -R "$USER" evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: update-e2e, path: evidence, retention-days: 14 }
