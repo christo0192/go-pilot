@@ -14,8 +14,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: e2e-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push replaces the run of a pull request. Runs on main are never cancelled: the updater needs them.
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   sessions-e2e:
@@ -73,6 +74,21 @@ jobs:
       - run: |
           node scripts/e2e/mutate.mjs
           node scripts/e2e/sessions.mjs verdict P7
+
+  auto-skill-e2e:
+    name: auto-skill-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install the three agents at Go-pilot's versions
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.358 @openai/codex@0.144.6
+          npm install -g --ignore-scripts @earendil-works/pi-coding-agent@0.81.1
+      - run: GOPILOT_E2E=1 node scripts/e2e/auto-skill.mjs
 
   wsl-e2e:
     name: wsl-e2e (${{ matrix.part }})

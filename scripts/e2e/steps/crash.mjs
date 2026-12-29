@@ -71,14 +71,24 @@ export async function backAgain(how = "command") {
 export async function staleLock() {
   const dir = join(process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid()}`, "gopilot"), list = () => existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String) : [];
   const other = spawn("sleep", ["600"], { stdio: "ignore" });
+  // The lock of a running `gopilot restore`: the file that names a process with "restore" on its command line.
+  const holder = () => {
+    for (const f of list()) {
+      try {
+        const file = join(dir, f), text = readFileSync(file, "utf8");
+        for (const [pid] of text.matchAll(/\b\d{2,}\b/g)) if (/restore/.test(readFileSync(`/proc/${pid}/cmdline`, "utf8"))) return { file, text, pid };
+      } catch { /* gone already, or not a process */ }
+    }
+    return null;
+  };
   let left = null;
   for (let attempt = 0; attempt < 20 && !left; attempt++) {
     const child = spawn("gopilot", ["restore"], { env: userEnv(), stdio: "ignore" });
-    const holds = () => list().map((f) => join(dir, f)).find((f) => { try { return new RegExp(`\\b${child.pid}\\b`).test(readFileSync(f, "utf8")); } catch { return false; } });
-    const end = Date.now() + 5000;
-    while (!left && child.exitCode === null && Date.now() < end) { left = holds() ?? null; if (left) child.kill("SIGKILL"); else await new Promise(setImmediate); }
-    if (left) { await until(() => child.signalCode || child.exitCode !== null, 5000); if (existsSync(left)) writeFileSync(left, readFileSync(left, "utf8").replace(new RegExp(`\\b${child.pid}\\b`, "g"), String(other.pid))); else left = null; }
+    while (!left && child.exitCode === null) { left = holder(); if (left) process.kill(Number(left.pid), "SIGKILL"); else await new Promise(setImmediate); }
+    await until(() => child.signalCode || child.exitCode !== null, 5000);
+    if (left && !existsSync(left.file)) left = null;
   }
+  if (left) writeFileSync(left.file, left.text.replaceAll(new RegExp(`\\b${left.pid}\\b`, "g"), String(other.pid)));
   mark("P3", "an old lock was left behind and now names a living other program", left !== null, "=", true, "", left ? "" : `files seen: ${list().join(" ")}`);
   const r = gopilot("restore", "--json");
   mark("P3", "restore in spite of the old lock: exit code", r.code, "=", 0, "", (r.err || r.out).slice(-200));
