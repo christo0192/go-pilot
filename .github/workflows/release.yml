@@ -49,6 +49,7 @@ jobs:
             'desktop/windows/GoPilot.ps1',
             'desktop/windows/Install-GoPilotVoice.ps1',
             'desktop/windows/GoPilotVoice.ps1',
+            'desktop/windows/Install-GoPilotFont.ps1',
             'desktop/windows/Uninstall-GoPilot.ps1'
           )
           foreach ($file in $files) {
