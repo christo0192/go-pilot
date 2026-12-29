@@ -79,26 +79,34 @@ class Walk {
     const blocks = [];
     let pipe = [];
     let last = null;
-    let chain = { first: true, before: st.cwds, names: [] };
+    let here = st.cwds;
+    let chain = { first: true, start: st.cwds, before: st.cwds, names: [] };
     // After "a && b;" it is not known whether b ran.
     const endChain = (sure) => {
       if (!sure && !st.strict) {
         st.cwds = union(chain.before, st.cwds);
         for (const name of chain.names) st.scope.vars.set(name, null);
       }
-      chain = { first: true, before: st.cwds, names: [] };
+      chain = { first: true, start: st.cwds, before: st.cwds, names: [] };
     };
     for (let i = 0; i < items.length; i += 1) {
       const item = items[i];
       if (item.k === "sep") {
+        // Parts of a pipe, and what runs in the background, have a shell of their own.
+        if (item.op === "&") {
+          st.cwds = chain.start;
+          for (const name of chain.names) st.scope.vars.set(name, null);
+        } else if (item.op === "|" || pipe.length) st.cwds = here;
         if (item.op === "|") { if (last) pipe.push(last); } else pipe = [];
         if (item.op === "||") endChain(["exit", "return"].includes(literal(items[i + 1]?.words?.[0] ?? [{}])));
         else if (item.op === ";" || item.op === "&") endChain(false);
+        if (item.op !== "|") here = st.cwds;
         last = null;
       } else if (item.k === "open") {
         endChain(false);
         blocks.push({ op: item.op, cwds: st.cwds });
         st.scope = { vars: new Map(), up: st.scope };
+        here = st.cwds;
       } else if (item.k === "close") {
         endChain(false);
         const block = blocks.pop();
@@ -109,7 +117,7 @@ class Walk {
           if (block.op !== "(") for (const name of vars.keys()) up.vars.set(name, null);
           st.cwds = block.op === "(" ? block.cwds : union(block.cwds, st.cwds);
         }
-        chain.before = st.cwds;
+        chain.start = chain.before = here = st.cwds;
       } else {
         const found = this.command(item, st, pipe, chain);
         if (found) return found;
@@ -213,6 +221,7 @@ class Walk {
     if (!args.length) return null;
     const again = (rest, ioMore = {}, stMore = {}) => this.run(rest, { ...st, ...stMore }, { ...io, ...ioMore }, level + 1);
     const shell = (text, more = {}) => this.text(plain(text), { cwds: st.cwds, remote: st.remote, ...more });
+    if (args[0] === "--") return again(args.slice(1));
     const command = plain(args[0]);
     let name = command.replace(/^.*[/\\]/, "").replace(/\.exe$/i, "");
     if (st.ps || /\.exe$/i.test(command)) name = name.toLowerCase();
@@ -222,6 +231,10 @@ class Walk {
     if (name === "cd" || name === "pushd") return this.cd(rest, st, io.chain);
     if (name === "popd") { st.cwds = [null]; return null; }
     if (name === "set") { if (words.some((w) => /^-[a-z]*e/.test(w))) st.strict = true; return null; }
+    if (name === "source" || name === "." || (name === "printf" && words[0] === "-v")) { // may change any variable
+      for (let scope = st.scope; scope; scope = scope.up) for (const key of scope.vars.keys()) scope.vars.set(key, null);
+      return null;
+    }
     if (["read", "mapfile", "readarray", "unset", "getopts"].includes(name)) { for (const w of words) st.scope.vars.set(w, null); return null; }
 
     if (st.ps && PS_DELETERS.has(name)) {
@@ -377,7 +390,9 @@ class Walk {
       let end = at + 1;
       while (end < words.length && words[end] !== ";" && !(words[end] === "+" && words[end - 1] === "{}")) end += 1;
       const inner = rest.slice(at + 1, end);
-      const found = isDeleter(inner[0]) ? removes() : again(inner.map((w) => (plain(w).includes("{}") ? UNKNOWN : w)), {}, { cwds: [null] });
+      const found = isDeleter(inner[0])
+        ? removes() ?? again(inner.filter((w) => !plain(w).includes("{}")))
+        : again(inner.map((w) => (plain(w).includes("{}") ? UNKNOWN : w)), {}, { cwds: [null] });
       if (found) return found;
       at = end;
     }

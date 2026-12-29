@@ -1,7 +1,7 @@
 [
   { "file": "src/guard/commands.mjs", "find": "if (DELETERS.has(name)) return this.remove(name, rest, st, io);", "replace": "", "test": "src/guard/guard.test.mjs" },
   { "file": "src/guard/commands.mjs", "find": "return at < rest.length ? shell(rest[at]) : null;\n    }\n    if (name === \"su\")", "replace": "return null;\n    }\n    if (name === \"su\")", "test": "src/guard/guard.test.mjs" },
-  { "file": "src/guard/commands.mjs", "find": "isDeleter(inner[0]) ? removes()", "replace": "isDeleter(inner[0]) ? null", "test": "src/guard/guard.test.mjs" },
+  { "file": "src/guard/commands.mjs", "find": "? removes() ?? again(", "replace": "? null ?? again(", "test": "src/guard/guard.test.mjs" },
   { "file": "src/guard/git.mjs", "find": "return hit ? production(", "replace": "return null ? production(", "test": "src/guard/guard.test.mjs" },
   { "file": "src/guard/git.mjs", "find": "if (st.moved) return production(", "replace": "if (false) return production(", "test": "src/guard/guard.test.mjs" },
   { "file": "src/guard/http.mjs", "find": "if (urls.length && !away.length) return null;", "replace": "return null;", "test": "src/guard/guard.test.mjs" },
