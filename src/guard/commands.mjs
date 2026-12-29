@@ -6,14 +6,14 @@ import { curl, ghApi, wget } from "./http.mjs";
 import { GLOBS, describeRisk, plain, riskyTarget } from "./paths.mjs";
 import { UNKNOWN, Unclear, literal, parseShell } from "./shell.mjs";
 
-const DELETERS = new Set(["rm", "rmdir", "unlink", "shred"]);
+const DELETERS = new Set(["rm", "rmdir", "unlink", "shred", "rimraf"]);
 const PS_DELETERS = new Set(["remove-item", "ri", "rm", "del", "erase", "rd", "rmdir"]);
 const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "ash", "fish"]);
 const POWERSHELLS = new Set(["powershell", "pwsh"]);
 const INTERPRETERS = new Set(["python", "python3", "node", "ruby", "perl", "php", "deno", "bun"]);
 const DATABASES = new Set(["psql", "mysql", "mariadb", "sqlite3", "duckdb", "sqlcmd", "bq", "clickhouse-client", "supabase", "prisma", "wrangler"]);
 const SQL = /\b(?:drop\s+(?:table|database|schema|view|column|index|type|function|role|user|policy|trigger|materialized)|truncate\s+(?:table\b|["\w])|delete\s+from)\b/i;
-const LISTED = /(?:^|[^\w.-])(rm|rmdir|unlink|shred|remove-item|del|git|gh|npm|curl|wget|psql|terraform|kubectl|supabase|vercel|fly|flyctl|docker)(?![\w.-])/i;
+const LISTED = /(?:^|[^\w.-])(rm|rmdir|unlink|shred|rimraf|remove-item|del|git|gh|npm|curl|wget|psql|terraform|kubectl|supabase|vercel|fly|flyctl|docker)(?![\w.-])/i;
 const SECRETS = /\.credentials\.json|accounts\/[^\s/]{1,64}\/settings\.json/;
 
 // Programs that start another program: which of their options take a value,
@@ -31,6 +31,9 @@ const WRAPPERS = {
   command: { stop: ["-v", "-V"] },
   exec: { value: "-a" },
   xargs: { value: "-I -n -P -L -d -E -s -a --replace --max-args --max-procs --max-lines --delimiter --arg-file", list: true },
+  parallel: { value: "-j --jobs -a --arg-file", list: true },
+  "systemd-run": { value: "-p -u -M -H --property --unit --slice --machine --description" },
+  strace: { value: "-e -o -p -s" },
   npx: { value: "-p --package" }, bunx: {}, uvx: { value: "--from" },
 };
 const LAUNCHERS = [ // "pnpm dlx vercel", "uv run psql"
@@ -236,7 +239,7 @@ class Walk {
     if (name === "trap") return words.length > 1 && !words[0].startsWith("-") ? shell(rest[0], { from: st }) : null;
     if (SHELLS.has(name)) {
       let at = words.findIndex((w) => /^-[a-z]*c[a-z]*$/.test(w));
-      if (at < 0) return words.some((w) => !w.startsWith("-")) ? null : this.fed(io, shell);
+      if (at < 0) return words.includes("-s") || !words.some((w) => !w.startsWith("-")) ? this.fed(io, shell) : null;
       do at += /o$/.test(words[at]) ? 2 : 1; while (/^[-+]/.test(words[at] ?? ""));
       return at < rest.length ? shell(rest[at]) : null;
     }
@@ -249,7 +252,8 @@ class Walk {
     if (name === "ssh") {
       const at = afterOptions(words, "-B -b -c -D -E -e -F -I -i -J -L -l -m -O -o -p -Q -R -S -W -w") + 1;
       const far = { cwds: [null], remote: true };
-      return at < rest.length ? shell(rest.slice(at).join(" "), far) : this.fed(io, (t) => shell(t, far));
+      const found = at < rest.length ? shell(rest.slice(at).join(" "), far) : null;
+      return found ?? (at >= rest.length || SHELLS.has(path.basename(words[at])) ? this.fed(io, (t) => shell(t, far)) : null);
     }
     if (name === "herdr") { // herdr pane run <pane> <command>
       const at = words.indexOf("run");

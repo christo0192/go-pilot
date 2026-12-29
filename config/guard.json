@@ -5,6 +5,7 @@
   "commands": [
     { "cmd": "gh", "words": ["pr", "merge"], "says": "merges a pull request on GitHub", "group": "production" },
     { "cmd": "gh", "words": ["release", "create|delete|edit|upload|delete-asset"], "says": "changes a public release on GitHub", "group": "production" },
+    { "cmd": "gh", "words": ["repo", "delete"], "says": "deletes a whole repository on GitHub", "group": "deletion" },
     { "cmd": "gh", "words": ["workflow", "run"], "says": "starts a GitHub workflow, which may deploy", "group": "production" },
     { "cmd": "gh", "words": ["pr", "comment"], "says": "posts a comment on a pull request that other people can read", "group": "people" },
     { "cmd": "gh", "words": ["issue", "comment"], "says": "posts a comment on an issue that other people can read", "group": "people" },

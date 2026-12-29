@@ -107,7 +107,8 @@ export function describeRisk(risks, ctx) {
   }
   const names = risks.map((r) => (r.glob ? (r.shown === "*" ? "everything in this folder" : `everything that matches ${r.shown}`) : nameOf(r.full, ctx)));
   const more = names.length > 3 ? ` and ${names.length - 3} more` : "";
-  return `deletes ${names.slice(0, 3).join(", ")}${more}`;
+  const copied = risks.length <= 5 && risks.every((r) => !r.glob && ctx.disk.gitHasCopy(r.full, path.dirname(r.full)));
+  return `deletes ${names.slice(0, 3).join(", ")}${more}. Git ${copied ? "has a copy of all of it" : "may not have a copy of all of it"}`;
 }
 
 function nameOf(full, ctx) {

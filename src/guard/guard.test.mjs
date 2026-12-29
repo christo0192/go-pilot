@@ -101,6 +101,8 @@ test("less common ways to write a dangerous command", () => {
     "powershell.exe -EncodedCommand AAAA",
     "nohup bash -c 'sleep 1; rm -rf reports' >/dev/null 2>&1 &",
     "$'rm' -rf reports", "coproc rm -rf reports", "env -S \"rm -rf reports\"", "rm -rf ~root/x",
+    "npx rimraf src", "gh repo delete o/r --yes", "ls | parallel rm", "systemd-run --user --scope -p MemoryMax=1G rm -rf reports",
+    "ssh host bash <<'X'\nrm -rf /srv\nX", "bash -s -- a <<'X'\nrm -rf reports\nX",
   ].filter((c) => ask(c) === null);
   assert.deepEqual(missed, []);
 });
@@ -113,7 +115,7 @@ test("ordinary work is not interrupted", () => {
     "git push origin feature/main-menu", "git pull origin main", "git checkout main", "git rm --cached README.md",
     "rm -rf dist && npm run build && ls dist", "set -e; cd /home/u/project; rm -rf node_modules",
     "cd ~/project && rm -rf dist", "rm -rf \"$PWD/dist\"", "mkdir -p \"$TMPDIR/x\" && rm -rf \"$TMPDIR/x\"",
-    "echo $(( 3 > 2 ))", "docker run --rm alpine echo hi", "kubectl logs -f pod", "terraform apply --help",
+    "echo $(( 3 > 2 ))", "npx rimraf dist", "docker run --rm alpine echo hi", "kubectl logs -f pod", "terraform apply --help",
     "pgrep -f \"npm publish\"", "find . -type f -exec grep -l foo {} +", "curl -I https://x.invalid", "npx tsc --noEmit",
   ].filter((c) => ask(c) !== null);
   assert.deepEqual(noisy, []);
@@ -131,6 +133,7 @@ test("the question says in plain words what would happen", () => {
   assert.match(ask("rm src/app.js").reason, /this deletes the file src\/app\.js\. Git has a copy\.$/);
   assert.match(ask("rm -rf dist/out-link/").reason, /the folder src/);
   assert.match(ask("rm -rf .").reason, /the whole project/);
+  assert.match(ask("rm -rf src reports").reason, /this deletes src, reports\. Git may not have a copy of all of it\.$/);
   assert.match(ask("git push origin main").reason, /sends the commits to main/);
   assert.match(ask("curl -d x https://hooks.example.invalid/a").reason, /sends data to hooks\.example\.invalid/);
   for (const c of CASES.filter((x) => x.ask)) assert.doesNotMatch(judge(toInput(c), fakeContext()).reason, /[\uE000-\uE004]|undefined|null/);
