@@ -1,5 +1,7 @@
 // Tools of connected services (MCP). Only names that clearly read are let through.
 const SQL_CHANGE = /\b(?:drop|truncate|delete\s+from|insert\s+into|update|alter|create|grant|revoke|merge\s+into)\b|^\s*(?:call|exec|execute|do)\b/i;
+// In the text of an ordinary search ("how to create a table") only a whole statement counts.
+const STATEMENT = /(?:^|;)\s*(?:(?:drop|truncate|alter|create)\s+(?:or\s+replace\s+)?(?:table|database|schema|view|index|function)\s+\S+\s*(?:$|[;(]|as\b|add\b|drop\b|cascade\b)|delete\s+from\s+\S+\s*(?:$|;|where\b)|insert\s+into\s+\S+\s*(?:\(|values\b|select\b)|update\s+\S+\s+set\b|merge\s+into\b)/i;
 const NOT_READING = new Set(["and", "or", "mark", "set", "delete", "remove", "clear"]);
 
 export function judgeMcp(tool, input, { localServers, readWords, topicWords, allowedTools, queryTools }) {
@@ -14,10 +16,10 @@ export function judgeMcp(tool, input, { localServers, readWords, topicWords, all
   }
   if (allowedTools.includes(name)) return null;
   const texts = [input?.sql, input?.query, input?.statement].filter((x) => typeof x === "string" && x.trim());
-  const changes = texts.some((x) => SQL_CHANGE.test(x));
   if (queryTools.includes(words.join("_"))) {
     if (!texts.length) return ask("runs a database query that Go-pilot cannot read", "deletion");
-    return changes ? ask("may change or delete data in a database", "deletion") : null;
+    // A word inside quotes, as in "where action = 'update'", changes nothing.
+    return texts.some((x) => SQL_CHANGE.test(x.includes("\\") ? x : x.replace(/'[^']*'/g, "''"))) ? ask("may change or delete data in a database", "deletion") : null;
   }
   // "slack_read_channel" of the server "slack" starts with its own name.
   const own = new Set([...server.toLowerCase().split(/[^a-z0-9]+/), ...topicWords]);
@@ -27,5 +29,5 @@ export function judgeMcp(tool, input, { localServers, readWords, topicWords, all
   const reads = !verbs.some((w) => NOT_READING.has(w))
     && (readWords.includes(verbs[0]) || (verbs.length === 2 && ["read", "search", "get", "fetch"].includes(verbs[1])));
   if (!reads) return ask("may change or send something in a connected service, where other people can see it");
-  return changes && texts.some((x) => /\b(?:table|from|into|set|database|schema)\b/i.test(x)) ? ask("may change or delete data in a database", "deletion") : null;
+  return texts.some((x) => STATEMENT.test(x)) ? ask("may change or delete data in a database", "deletion") : null;
 }

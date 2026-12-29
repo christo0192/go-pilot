@@ -69,6 +69,18 @@ test("the table also holds with real folders, links and git", { skip: POSIX ? fa
   }
 });
 
+test("a search is not a database command, and a quoted word changes nothing", () => {
+  const asks = (tool, query) => Boolean(judge({ tool_name: tool, tool_input: { query } }, fakeContext()));
+  for (const q of ["how to create a table in markdown", "update from the team", "drop in sales from May", "delete from the list of users"]) assert.equal(asks("mcp__office__search_files", q), false, q);
+  for (const q of ["DROP TABLE users", "select 1; delete from users where id = 1", "update users set a = 1", "truncate table x;"]) assert.equal(asks("mcp__office__search_files", q), true, q);
+  assert.equal(asks("mcp__db__run_query", "select * from log where action = 'update'"), false);
+  assert.equal(asks("mcp__db__run_query", "with x as (delete from a returning *) select * from x"), true);
+  assert.equal(asks("mcp__db__run_query", "select '\\''; drop table x; --'"), true);
+  const started = performance.now();
+  for (const piece of ["create ", "; ", "'", "\\'", "delete from ", "\n"]) for (const tool of ["mcp__db__run_query", "mcp__office__search_files"]) asks(tool, piece.repeat(100_000 / piece.length));
+  assert.ok(performance.now() - started < 5000);
+});
+
 test("less common ways to write a dangerous command", () => {
   const missed = [
     "function f { rm -rf reports; }; f",
