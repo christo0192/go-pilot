@@ -552,6 +552,8 @@ esac`,
   writeFileSync(join(repo, "scripts/run-tests.mjs"), "");
   const lock = join(repo, "deploy/herdr-skill.lock.json");
   writeFileSync(lock, JSON.stringify({ ...JSON.parse(readFileSync(lock, "utf8")), sha256: sha("skill\n") }));
+  // Not the PATH of this computer: once Go-pilot is installed, its programs are on it.
+  box.env.PATH = [box.bin, dirname(process.execPath), "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":");
   const env = { ...box.env, GOPILOT_HERDR_SHA256: sha(herdr), GOPILOT_RETRY_DELAY: "0", CLAUDE_CONFIG_DIR: "" };
   const install = (without = [], args = ["--full"]) => {
     for (const name of ["claude", "pi", "codex", "herdr", "skill"]) rmSync(join(box.home, `no-${name}`), { force: true });
