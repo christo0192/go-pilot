@@ -37,6 +37,13 @@ test("meaning never depends on colour, and text from files cannot steer the term
   assert.equal(render({ ...base, rows: rows.slice(0, 2) }, { colour: true }).join("\n").replace(/\x1b\[\d+m/g, ""), render({ ...base, rows: rows.slice(0, 2) }).join("\n"));
 });
 
+test("the help names the import key while there is something to copy", () => {
+  const help = (canImport) => render({ ...base, rows: [row("shop", "idle", "ready")], help: true, canImport }).join("\n");
+  assert.match(help(true), /Press i to copy your skills/);
+  assert.doesNotMatch(help(false), /Press i /);
+  assert.match(help(true), /Press any key to go back/);
+});
+
 test("a narrow window keeps the part that says what to do", () => {
   const rows = [row("my-shop-co", "cutoff", 'was cut off: open it and say "continue"')];
   assert.match(render({ ...base, rows }, { width: 54 }).join("\n"), /was cut off|say "continue"/);

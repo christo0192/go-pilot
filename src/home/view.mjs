@@ -67,7 +67,7 @@ The same commands work in any window: gopilot help`;
 export const WELCOME = `Welcome. Sign in to Claude first: press a.
 The normal way is a login that lasts one year. It cannot use the claude.ai connectors (Slack, Gmail, Drive, Notion and so on) or Remote Control. For those there is a login of about 30 days.`;
 
-export const FIRST_START = 'Claude may first ask "Trust this folder?": choose "Yes" ("No, exit" closes it). A new account shows a few welcome screens before that: read each one and press Enter.';
+export const FIRST_START = 'Claude may first ask "Trust this folder?": choose "Yes" ("No, exit" closes it). A new account shows a few welcome screens before that: read each one and press Enter. If Claude asks about "auto mode", both answers are fine: Go-pilot still asks before Claude deletes, publishes or sends something.';
 
 export function render(model, { width = 80, height = 24, colour = false } = {}) {
   width = Math.max(20, width);
@@ -100,7 +100,7 @@ export function render(model, { width = 80, height = 24, colour = false } = {}) 
 
   let body = [];
   const space = Math.max(1, height - top.length - bottom.length - 1);
-  if (model.help) body = ["", ...wrap(HELP, width)].slice(0, space);
+  if (model.help) body = ["", ...wrap(`${HELP}${model.canImport ? "\nPress i to copy your skills and instructions from Windows." : ""}`, width)].slice(0, space);
   else if (model.rows.length === 0) {
     const text = model.noAccount ? WELCOME : `No sessions yet. Press n and give the folder of a project.${model.canImport ? "\nPress i to copy your skills and instructions from Windows first." : ""}`;
     body = ["", ...wrap(text, width)].slice(0, space);
