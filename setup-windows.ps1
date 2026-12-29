@@ -162,10 +162,12 @@ try {
     $bootstrap = @"
 set -e
 id '$linuxUser' >/dev/null 2>&1 || useradd -m -s /bin/bash '$linuxUser'
-# A final user section wins without deleting any pre-existing WSL settings.
+# An earlier default (or a broken one) would win over ours; the rest stays.
+if [ -f /etc/wsl.conf ]; then sed -i '/^default *=/d' /etc/wsl.conf; fi
 printf '\n[user]\ndefault=$linuxUser\n' >> /etc/wsl.conf
 "@
-    Invoke-Wsl @('-u', 'root', '--', 'bash', '-c', $bootstrap)
+    # This file may have Windows line ends, which bash would take as part of the words.
+    Invoke-Wsl @('-u', 'root', '--exec', 'bash', '-c', ($bootstrap -replace "`r", ''))
     & wsl.exe --terminate $Distro
     Start-Sleep -Seconds 5
     $actualUser = (& wsl.exe -d $Distro -- whoami).Trim()

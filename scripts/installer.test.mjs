@@ -54,6 +54,8 @@ test("Windows setup pins every Linux command to Ubuntu and masks key entry", () 
   assert.match(ps, /Install-GoPilotApp\.ps1/);
   assert.match(ps, /Programs\\Go-pilot\\GoPilot\.ps1/);
   assert.match(ps, /resumable Go-pilot session/);
+  // Seen on a real PC: with Windows line ends the Linux user was never created.
+  assert.match(ps, /\$bootstrap -replace "`r", ''/);
   assert.doesNotMatch(ps, /gateway key is required/);
 });
 
