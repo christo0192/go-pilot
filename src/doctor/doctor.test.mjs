@@ -147,6 +147,6 @@ test("windowsHealth reads three numbers, and never waits for a Windows that hang
   assert.deepEqual(await node("console.log('1073741824 1073741824 1073741824')"), { ramFreeGB: 1, commitFreeGB: 1, diskFreeGB: 1 });
   assert.equal(await windowsHealth({ wsl: true, program: "gopilot-no-such-program" }), null);
   const started = Date.now();
-  assert.equal(await node("setInterval(()=>{},1000)", 300), null);
+  assert.equal(await node("setTimeout(()=>{},15000)", 300), null);
   assert.ok(Date.now() - started < 5000);
 });

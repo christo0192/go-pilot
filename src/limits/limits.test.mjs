@@ -147,7 +147,7 @@ test("memory() reads what Linux can still give, and works on every system", () =
 test("runProgram answers for a missing program and stops one that hangs", () => {
   assert.equal(runProgram("gopilot-no-such-program").missing, true);
   const started = Date.now();
-  const hung = runProgram(process.execPath, ["-e", "setInterval(()=>{},1000)"], { timeoutMs: 300 });
+  const hung = runProgram(process.execPath, ["-e", "setTimeout(()=>{},15000)"], { timeoutMs: 300 });
   assert.equal(hung.timedOut, true);
   assert.equal(hung.status, null);
   assert.ok(Date.now() - started < 10000);
