@@ -81,7 +81,29 @@ test("never settings, logins, hooks, plugins or keys, wherever they are", async 
   assert.ok(place.there("skills/my skill/.env.example"));
   for (const path of ["settings.json", ".credentials.json", ".claude.json", "hooks", "plugins", "projects", "skills/plug", "skills/hooked", "skills/my skill/.env", "skills/my skill/node_modules"]) assert.equal(place.there(path), false, path);
   assert.ok(!text.includes(SECRET));
-  assert.match(text, /Left out: 2 plugin folders/);
+  assert.match(text, /Left out: 2 items that start programs by themselves/);
+});
+
+test("key files of other programs and skills that start programs by themselves stay on Windows", async () => {
+  const keys = [".git-credentials", "prod.env", "service-account.json", "google-credentials.json", "client_secret_1.json", "secrets.json", "token.json", ".pypirc", ".mcp.json", "x.ppk"];
+  const wanted = ["design-tokens.json", "environment.md", "secret-santa.md"];
+  const header = (line) => `---\r\nname: x\r\n${line}\r\n---\r\ntext`;
+  const place = setup({
+    "skills/s/SKILL.md": header("description: about hooks: nothing runs"), "agents/plain.md": "hooks: only a word in the text",
+    ...Object.fromEntries(keys.map((name) => [`skills/s/${name}`, SECRET])),
+    ...Object.fromEntries(wanted.map((name) => [`skills/s/${name}`, "wanted"])),
+    "skills/auto/SKILL.md": header("hooks:\r\n  PreToolUse: []"), "skills/auto/notes.md": "x",
+    "agents/runs.md": header("hooks:\r\n  Stop: []"), "agents/server.md": header("mcpServers:\r\n  a: {}"), "commands/runs.md": header('"hooks": {}'),
+  });
+  const { code, text } = await run(place, "yes\n");
+  assert.equal(code, 0, text);
+  for (const name of keys) assert.equal(place.there(`skills/s/${name}`), false, name);
+  for (const name of wanted) assert.ok(place.there(`skills/s/${name}`), name);
+  for (const path of ["skills/s/SKILL.md", "agents/plain.md"]) assert.ok(place.there(path), path);
+  for (const path of ["skills/auto", "agents/runs.md", "agents/server.md", "commands/runs.md"]) assert.equal(place.there(path), false, path);
+  assert.match(text, /Left out: 10 files that may hold settings or a password/);
+  assert.match(text, /Left out: 4 items that start programs by themselves/);
+  assert.equal(importAvailable({ env: { HOME: place.linux }, windowsHome: place.windows }), null, "nothing left to offer");
 });
 
 test("an existing Linux file is never changed", async () => {

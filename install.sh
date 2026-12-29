@@ -883,8 +883,8 @@ ensure_windows_git_settings() {
     fi
     value="$(find_credential_manager "$git_exe")"
     if [[ -n "$value" ]] && ! git config --global --get credential.helper >/dev/null 2>&1; then
-      # Git hands this value to a shell, so spaces in the path need a backslash.
-      git config --file "$inc" credential.helper "$(printf '%s' "$value" | sed 's/ /\\ /g')"
+      # Git hands this value to sh, so every unusual character in the path needs a backslash.
+      git config --file "$inc" credential.helper "$(printf '%s' "$value" | sed 's|[^[:alnum:]/._-]|\\&|g')"
     fi
   fi
   if ! git config --global --get-all "$include_key" >/dev/null 2>&1; then

@@ -8,9 +8,9 @@ at the same time; none waits for another. You use your own Claude subscription.
 ```
 Go-pilot            Linux memory: 6.9 of 7.8 GB free
  1  web-shop        main   working
- 2  photo-blog      work   needs you
- 3  tax-tool        work   was cut off: open it and say "continue"
- n new   o open   c close   m move to another account   a accounts   p Pi   ? help
+!2  photo-blog      work   needs you
+!3  tax-tool        work   was cut off: open it and say "continue"
+ n new  o open  c close  m move to another account  a accounts  p Pi  ? help
 ```
 
 **[Install it: step by step, no programming needed](docs/INSTALL.md)**
