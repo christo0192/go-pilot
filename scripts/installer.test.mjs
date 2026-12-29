@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -73,9 +74,8 @@ test("elevation reruns the staged bootstrap without rebuilding a quoted argument
   assert.doesNotMatch(ps, /Start-Process powershell\.exe -Verb RunAs -ArgumentList/);
 });
 
-test("one-click readiness requires both subscription CLIs but no gateway key", () => {
+test("one-click setup installs both subscription CLIs and needs no gateway key", () => {
   const sh = readFileSync(join(root, "install.sh"), "utf8");
-  assert.match(sh, /for item in node git pi herdr claude codex/);
   assert.doesNotMatch(sh, /MISS[^\n]*WORKHORSE_GATEWAY_KEY/);
   assert.match(sh, /@anthropic-ai\/claude-code/);
   assert.match(sh, /@openai\/codex/);
@@ -389,8 +389,9 @@ test("an empty gateway key is fine, a broken one is not", { skip: noBash }, () =
   assert.notEqual(check("WORKHORSE_GATEWAY_KEY=\u0016\n"), 0);
 });
 
-test("update and rollback run without the Windows Claude folder and not in /tmp", { skip: noBash }, () => {
-  const box = sandbox();
+// `installBody` is what the stand-in for install.sh does after noting its call.
+function updaterBox(installBody = "", stubs = {}) {
+  const box = sandbox(stubs);
   const git = (cwd, ...args) => {
     const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd, env: box.env, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
@@ -409,7 +410,7 @@ if (process.env.TESTS_FAIL) process.exit(1);
 appendFileSync(process.env.HOME + "/seen.log", "tests " + (process.env.CLAUDE_CONFIG_DIR ?? "unset") + " " + process.cwd() + "\\n");\n`);
   writeFileSync(join(origin, "scripts/routing-consistency.mjs"), "");
   // Its background program stands for anything an installation leaves running.
-  writeFileSync(join(origin, "install.sh"), 'sleep 15 >/dev/null 2>&1 &\necho "install ${CLAUDE_CONFIG_DIR-unset} $PWD" >> "$HOME/seen.log"\n');
+  writeFileSync(join(origin, "install.sh"), `sleep 15 >/dev/null 2>&1 &\necho "install \${CLAUDE_CONFIG_DIR-unset} $PWD" >> "$HOME/seen.log"\n${installBody}\n`);
   git(origin, "init", "-q", "-b", "main");
   git(origin, "add", "-A");
   git(origin, "commit", "-qm", "one");
@@ -424,6 +425,11 @@ appendFileSync(process.env.HOME + "/seen.log", "tests " + (process.env.CLAUDE_CO
   const update = (args, env = {}) => spawnSync("bash", [join(repo, "scripts/gopilot-update.sh"), ...args], {
     env: { ...box.env, ORIGIN: origin, CLAUDE_CONFIG_DIR: join(box.home, "windows/.claude"), ...env }, encoding: "utf8",
   });
+  return { box, git, origin, repo, first, second, update };
+}
+
+test("update and rollback run without the Windows Claude folder and not in /tmp", { skip: noBash }, () => {
+  const { box, git, origin, repo, first, second, update } = updaterBox();
   let r = update(["--channel", "nightly", "--auto"], { TESTS_FAIL: "1" });
   assert.equal(r.status, 24, "a version that fails its tests must not be installed");
   assert.equal(git(repo, "rev-parse", "HEAD"), first);
@@ -456,6 +462,137 @@ appendFileSync(process.env.HOME + "/seen.log", "tests " + (process.env.CLAUDE_CO
   for (const line of seen.filter((x) => x.startsWith("tests"))) assert.match(line, /\.cache\/gopilot\/update\./);
   assert.equal(git(repo, "worktree", "list").split("\n").length, 1, "no worktree is left behind");
   assert.equal(existsSync(join(box.home, "windows")), false);
+});
+
+test("an installation that was cut off is finished at the next start, and never blocks it for long", { skip: noBash }, () => {
+  // Like the real install.sh: the mark stays when a part the sessions need is missing.
+  const { box, git, repo, second, update } = updaterBox(
+    'mark="$HOME/.local/state/gopilot/install-pending"; : > "$mark"; [ ! -e "$HOME/blocked" ] || exit 1; rm -f "$mark"',
+    { curl: '[ ! -e "$HOME/offline" ]' });
+  const installs = () => readFileSync(join(box.home, "seen.log"), "utf8").split("\n").filter((x) => x.startsWith("install")).length;
+  const mark = join(box.home, ".local/state/gopilot/install-pending"), tried = join(box.home, ".local/state/gopilot/install-tried");
+  const open = (env) => update(["--channel", "nightly", "--auto"], env);
+  const blocked = join(box.home, "blocked"), offline = join(box.home, "offline");
+
+  writeFileSync(blocked, "");
+  let r = open();
+  assert.equal(r.status, 22, "nothing usable is installed yet");
+  assert.equal(git(repo, "rev-parse", "HEAD"), second);
+  r = open();
+  assert.equal(r.status, 22, r.stdout);
+  assert.equal(installs(), 2, "already on the newest version, but the installation goes on");
+
+  // From here on a working command, Claude and Herdr are there.
+  mkdirSync(join(box.home, ".local/bin"), { recursive: true });
+  for (const name of ["gopilot", "claude", "herdr"]) writeStub(join(box.home, ".local/bin", name), "exit 0");
+  rmSync(tried);
+  writeFileSync(offline, "");
+  r = open();
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /no internet/i);
+  assert.equal(installs(), 2, "without internet nothing is tried");
+  rmSync(offline);
+  r = open();
+  assert.equal(r.status, 0, "a failed repair must not stop the start");
+  assert.match(r.stdout, /Go-pilot works.*tries again/);
+  assert.equal(installs(), 3);
+  r = open();
+  assert.equal(r.status, 0);
+  assert.equal(installs(), 3, "the start right after a failed try is quick");
+  r = update(["--channel", "nightly"]);
+  assert.equal(r.status, 22, "Update Go-pilot tries at once and says that it did not work");
+  assert.equal(installs(), 4);
+
+  rmSync(blocked);
+  const hourAgo = new Date(Date.now() - 3600_000);
+  utimesSync(tried, hourAgo, hourAgo);
+  r = open({ ORIGIN: join(box.home, "nowhere") }); // the version check is down, the downloads are not
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(installs(), 5);
+  assert.equal(existsSync(mark), false);
+  assert.equal(open().status, 0);
+  assert.equal(installs(), 5, "a finished installation is not repeated");
+
+  // Automatic updates may be off (after a rollback); the repair still runs.
+  writeFileSync(mark, "");
+  rmSync(tried, { force: true });
+  r = update(["--repair"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(installs(), 6);
+});
+
+// A copy of Go-pilot with the real install.sh in an empty home. Stand-ins: npm and
+// curl "download" tiny programs unless $HOME/no-<name> exists; Docker does not work.
+function wholeInstall() {
+  const program = (name, body) => `mkdir -p "$HOME/.npm-global/bin"; printf '%s\n' '#!/bin/sh' '${body}' > "$HOME/.npm-global/bin/${name}"; chmod +x "$HOME/.npm-global/bin/${name}"`;
+  const herdr = '#!/bin/sh\ncase "$1" in --version) echo "herdr 0.7.3";; integration) echo "pi: current"; echo "codex: current";; esac\n';
+  const sha = (text) => createHash("sha256").update(text).digest("hex");
+  const box = sandbox({
+    npm: `echo "npm $*" >> "$HOME/calls.log"
+case "$*" in
+  "prefix -g") echo "$HOME/.npm-global";;
+  *claude-code@*) [ ! -e "$HOME/no-claude" ] || exit 1; ${program("claude", "echo 2.1.358")};;
+  *pi-coding-agent@*) [ ! -e "$HOME/no-pi" ] || exit 1; ${program("pi", "echo 0.81.1")};;
+  *codex@*) [ ! -e "$HOME/no-codex" ] || exit 1; ${program("codex", "echo 0.144.6")};;
+esac`,
+    curl: `echo "curl $*" >> "$HOME/calls.log"
+for out; do :; done
+case "$*" in
+  *SKILL.md*) [ ! -e "$HOME/no-skill" ] || exit 22; echo skill > "$out";;
+  *releases/download*) [ ! -e "$HOME/no-herdr" ] || exit 22; cp "$HOME/herdr-file" "$out";;
+  *) exit 7;;
+esac`,
+    claude: "echo 2.1.215", docker: "exit 1", sudo: "exit 1", brew: "exit 1",
+  });
+  writeFileSync(join(box.home, "herdr-file"), herdr);
+  const repo = join(box.home, "Go-pilot");
+  for (const part of ["install.sh", "CLAUDE.md", "bin", "config", "deploy", "scripts", "skills", "src", ".pi"]) {
+    if (existsSync(join(root, part))) cpSync(join(root, part), join(repo, part), { recursive: true, filter: (f) => !/mem0-src|deploy[\\/]\.env$/.test(f) });
+  }
+  writeFileSync(join(repo, "scripts/run-tests.mjs"), "");
+  const lock = join(repo, "deploy/herdr-skill.lock.json");
+  writeFileSync(lock, JSON.stringify({ ...JSON.parse(readFileSync(lock, "utf8")), sha256: sha("skill\n") }));
+  const env = { ...box.env, GOPILOT_HERDR_SHA256: sha(herdr), GOPILOT_RETRY_DELAY: "0", CLAUDE_CONFIG_DIR: "" };
+  const install = (without = [], args = ["--full"]) => {
+    for (const name of ["claude", "pi", "codex", "herdr", "skill"]) rmSync(join(box.home, `no-${name}`), { force: true });
+    for (const name of without) writeFileSync(join(box.home, `no-${name}`), "");
+    writeFileSync(join(box.home, "calls.log"), "");
+    const r = spawnSync("bash", [join(repo, "install.sh"), ...args], { env, encoding: "utf8", input: "" });
+    return { ...r, calls: readFileSync(join(box.home, "calls.log"), "utf8") };
+  };
+  return { box, install, mark: join(box.home, ".local/state/gopilot/install-pending") };
+}
+
+test("an installation without a part the sessions need is marked, fails, and is finished by the next one", { skip: noBash }, () => {
+  for (const [missing, words] of [["claude", /Claude Code/], ["herdr", /Herdr/]]) {
+    const { box, install, mark } = wholeInstall();
+    let r = install([missing]);
+    assert.notEqual(r.status, 0, `${missing}: ${r.stdout}`);
+    assert.equal(existsSync(mark), true, missing);
+    assert.match(r.stderr, words);
+    assert.match(r.stderr, /open Go-pilot again/i);
+    assert.doesNotMatch(r.stdout, /Go-pilot ready/);
+    const command = spawnSync(join(box.home, ".local/bin/gopilot"), ["--help"], { env: box.env, encoding: "utf8" });
+    assert.equal(command.status, 0, "every session needs the gopilot command, so it is there in any case");
+    assert.ok(existsSync(join(box.home, ".claude/skills/gopilot-orchestrate/SKILL.md")), "the rest is still installed");
+    const wanted = missing === "claude" ? /claude-code@/g : /releases\/download/g;
+    assert.ok(r.calls.match(wanted).length >= 2, "a download that fails is tried again");
+    r = install();
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.equal(existsSync(mark), false, r.stdout);
+    assert.match(r.stdout, /Go-pilot ready/);
+  }
+});
+
+test("a failed optional download never ends the installation and leaves no mark", { skip: noBash }, () => {
+  const { box, install, mark } = wholeInstall();
+  for (const args of [["--full"], ["--one-click"]]) {
+    const r = install(["pi", "codex", "skill"], args);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.equal(existsSync(mark), false);
+    assert.match(r.stdout, /TODO:[\s\S]*Herdr/);
+    assert.ok(existsSync(join(box.home, ".claude/skills/gopilot-orchestrate/SKILL.md")));
+  }
 });
 
 test("unit tests get a throwaway home and never the real Claude folder", () => {
@@ -523,14 +660,39 @@ test("after a rollback the next start does not install the same update again", {
   const config = join(dir, "config.json");
   writeFileSync(config, JSON.stringify({ distro: "Ubuntu", linuxUser: "x", repoLinuxPath: "/x", repoWindowsPath: dir, updateChannel: "nightly", autoUpdate: true, autoStartVoice: false }));
   // A function named wsl.exe stands in for WSL: it accepts everything and succeeds.
-  const act = (action) => {
-    const r = powershell(`function wsl.exe { $global:LASTEXITCODE = 0; Write-Error 'why it stopped' }; & (Join-Path $env:APP 'GoPilot.ps1') -Action ${action} -Silent`, { APP: dir, LOCALAPPDATA: dir });
+  // It says which commit is active, and `newer` is how far that is past the marked one.
+  const act = (action, head = "a".repeat(40), newer = 0) => {
+    const r = powershell(`function Start-Process {}; function wsl.exe { $global:LASTEXITCODE = 0; if ($args -contains 'rev-parse') { $env:HEAD } elseif ($args -contains 'rev-list') { "0\`t$env:NEWER" } else { Write-Error 'why it stopped' } }; & (Join-Path $env:APP 'GoPilot.ps1') -Action ${action} -Silent`,
+      { APP: dir, LOCALAPPDATA: dir, HEAD: head, NEWER: String(newer) });
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(readFileSync(config, "utf8").replace(/^\uFEFF/, "")).autoUpdate;
   };
+  const mark = join(dir, "updates-paused.txt");
   assert.equal(act("Rollback"), false);
+  assert.equal(act("Launch"), false);
   assert.equal(act("Update"), true);
+  assert.equal(existsSync(mark), false);
   assert.match(readFileSync(join(dir, "Go-pilot/logs/launcher.log"), "utf8"), /why it stopped/, "the log the person is sent to has the reason");
+
+  // After a rollback to July, July's launcher does the update and knows no mark.
+  assert.equal(act("Rollback"), false);
+  assert.equal(act("Launch", "b".repeat(40), 3), true, "one click on Update is enough");
+  assert.equal(existsSync(mark), false);
+});
+
+test("a line on the error stream does not make a good update look failed", { skip: noPowerShell }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "gopilot-sync-"));
+  copyFileSync(join(root, "desktop/windows/GoPilot.ps1"), join(dir, "GoPilot.ps1"));
+  mkdirSync(join(dir, "desktop/windows"), { recursive: true });
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ distro: "Ubuntu", linuxUser: "x", repoLinuxPath: "/x", repoWindowsPath: dir, updateChannel: "nightly", autoUpdate: true, autoStartVoice: false }));
+  // Stand-in for the app installer: it complains, goes on, and ends with $env:RC.
+  writeFileSync(join(dir, "desktop/windows/Install-GoPilotApp.ps1"), "[Console]::Error.WriteLine('only a remark')\r\nStart-Sleep -Milliseconds 300\r\nSet-Content (Join-Path $env:APP 'synced.txt') x\r\nexit [int]$env:RC\r\n");
+  const update = (rc) => powershell("function wsl.exe { $global:LASTEXITCODE = 0 }; & (Join-Path $env:APP 'GoPilot.ps1') -Action Update -Silent; exit $LASTEXITCODE", { APP: dir, LOCALAPPDATA: dir, RC: rc });
+  const good = update("0");
+  assert.equal(good.status, 0, good.stdout + good.stderr);
+  assert.ok(existsSync(join(dir, "synced.txt")), "shortcuts and settings are refreshed");
+  assert.equal(update("3").status, 1, "a refresh that really failed is not hidden");
+  assert.match(readFileSync(join(dir, "Go-pilot/logs/launcher.log"), "utf8"), /only a remark/);
 });
 
 test("setup.cmd opened from a PowerShell 7 window still finds the basic commands", { skip: noPowerShell }, () => {

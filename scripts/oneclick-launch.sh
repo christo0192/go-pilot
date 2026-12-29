@@ -13,13 +13,11 @@ if ! command -v herdr >/dev/null 2>&1; then
   exit 1
 fi
 
-for cli in claude codex pi; do
-  if ! command -v "$cli" >/dev/null 2>&1; then
-    echo "$cli is missing — setup did not pass its required acceptance gate." >&2
-    read -r -p "Press Enter to close..." _
-    exit 1
-  fi
-done
+if ! command -v claude >/dev/null 2>&1; then
+  echo "Claude Code is missing. Check the internet connection and open setup again." >&2
+  read -r -p "Press Enter to close..." _
+  exit 1
+fi
 
 echo
 echo "Go-pilot is ready. On its Home screen, press a to add your Claude account."
