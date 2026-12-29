@@ -15,8 +15,7 @@ validate-before-compress invariant (#6).
 
 2. **Restate the step + its Done-when** in one line before touching anything.
 
-3. **Implement the smallest change** that satisfies the step. Match existing conventions found during
-   `/skill:explore`. Do not gold-plate or pull in unrequested scope (YAGNI).
+3. **Implement the smallest change** that satisfies the step. Match the existing conventions. Do not gold-plate or pull in unrequested scope (YAGNI).
 
 4. **VALIDATE — this is mandatory and comes before any success claim (#6):**
    - Run the step's Done-when check (the test / command / observable state).
@@ -40,4 +39,4 @@ validate-before-compress invariant (#6).
 
 ## Chains to
 
-Back to `/skill:plan` for the next step, or driven in a loop by `/skill:auto`.
+`/skill:execute` for the next step, or `/skill:plan` when the plan no longer fits.
