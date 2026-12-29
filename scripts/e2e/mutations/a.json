@@ -1,0 +1,176 @@
+[
+ {
+  "file": "src/sessions/events.mjs",
+  "find": "if (other) fields.turns = 0;",
+  "replace": "",
+  "test": "src/sessions/events.test.mjs"
+ },
+ {
+  "file": "src/sessions/events.mjs",
+  "find": "if (input.source !== \"compact\") fields.turn = \"idle\";",
+  "replace": "fields.turn = \"idle\";",
+  "test": "src/sessions/events.test.mjs"
+ },
+ {
+  "file": "src/sessions/events.mjs",
+  "find": "return other || rec.turn === \"idle\" ? null",
+  "replace": "return rec.turn === \"idle\" ? null",
+  "test": "src/sessions/events.test.mjs"
+ },
+ {
+  "file": "src/sessions/events.mjs",
+  "find": "input.notification_type === undefined || ",
+  "replace": "",
+  "test": "src/sessions/events.test.mjs"
+ },
+ {
+  "file": "src/sessions/events.mjs",
+  "find": "if (input.reason === \"clear\" || input.reason === \"resume\") return null;",
+  "replace": "",
+  "test": "src/sessions/events.test.mjs"
+ },
+ {
+  "file": "src/sessions/events.mjs",
+  "find": "(reason === \"prompt_input_exit\")",
+  "replace": "(false)",
+  "test": "src/sessions/events.test.mjs"
+ },
+ {
+  "file": "src/sessions/events.mjs",
+  "find": "if (!old.includes(ENV_LINES)) ",
+  "replace": "",
+  "test": "src/sessions/events.test.mjs"
+ },
+ {
+  "file": "src/sessions/events.mjs",
+  "find": "if (!WORDS.has(word)) { logHook(\"unknown event word\"); return 0; }",
+  "replace": "if (!WORDS.has(word)) return 2;",
+  "test": "src/sessions/events.test.mjs"
+ },
+ {
+  "file": "src/sessions/store.mjs",
+  "find": "if (err.code !== \"EEXIST\") throw err; }\n    finally",
+  "replace": "throw err; }\n    finally",
+  "test": "src/sessions/store.test.mjs"
+ },
+ {
+  "file": "src/sessions/store.mjs",
+  "find": "return withLockSync(`rec-${name}`, () => {",
+  "replace": "return ((_, run) => run())(0, () => {",
+  "test": "src/sessions/store.test.mjs"
+ },
+ {
+  "file": "src/sessions/store.mjs",
+  "find": "rec.v === 1 && ",
+  "replace": "",
+  "test": "src/sessions/store.test.mjs"
+ },
+ {
+  "file": "src/sessions/locks.mjs",
+  "find": "typeof start === \"string\" && processStart(pid) === start",
+  "replace": "processStart(pid) !== null",
+  "test": "src/sessions/locks.test.mjs"
+ },
+ {
+  "file": "src/sessions/locks.mjs",
+  "find": "if (ownerIn(seen)) return false;",
+  "replace": "return false;",
+  "test": "src/sessions/locks.test.mjs"
+ },
+ {
+  "file": "src/sessions/plan.mjs",
+  "find": "if (!tryLock(runLock(name), pid)) return",
+  "replace": "if (tryLock(runLock(name), pid) === null) return",
+  "test": "src/sessions/plan.test.mjs"
+ },
+ {
+  "file": "src/sessions/plan.mjs",
+  "find": "if (limits) await limits.stopScope(`s-${name}`);",
+  "replace": "",
+  "test": "src/sessions/plan.test.mjs"
+ },
+ {
+  "file": "src/sessions/plan.mjs",
+  "find": "if (!found && rec.turns > 0) {",
+  "replace": "if (false) {",
+  "test": "src/sessions/plan.test.mjs"
+ },
+ {
+  "file": "src/sessions/plan.mjs",
+  "find": "...REMOVED.flatMap((key) => [\"-u\", key]),",
+  "replace": "",
+  "test": "src/sessions/plan.test.mjs"
+ },
+ {
+  "file": "src/sessions/plan.mjs",
+  "find": "if (still?.want !== \"open\")",
+  "replace": "if (false)",
+  "test": "src/sessions/plan.test.mjs"
+ },
+ {
+  "file": "src/sessions/plan.mjs",
+  "find": "cutOff: ready.resume && (r.cutOff === true || r.turn !== \"idle\"),",
+  "replace": "cutOff: false,",
+  "test": "src/sessions/plan.test.mjs"
+ },
+ {
+  "file": "src/sessions/plan.mjs",
+  "find": "if (code === 0 && r.startedAt)",
+  "replace": "if (r.startedAt)",
+  "test": "src/sessions/plan.test.mjs"
+ },
+ {
+  "file": "src/sessions/actions.mjs",
+  "find": "return withLock(`launch-${name}`, async () => {\n      if (running(name)) return { status: \"running\" };",
+  "replace": "return (async (_, run) => run())(0, async () => {\n      if (running(name)) return { status: \"running\" };",
+  "test": "src/sessions/actions.test.mjs"
+ },
+ {
+  "file": "src/sessions/actions.mjs",
+  "find": "await (await limitsPart())?.stopScope(`s-${name}`);",
+  "replace": "",
+  "test": "src/sessions/actions.test.mjs"
+ },
+ {
+  "file": "src/sessions/actions.mjs",
+  "find": "const mine = old && herdr.workspaces().find((w) => w.workspace_id === old)?.label === rec.name;",
+  "replace": "const mine = old;",
+  "test": "src/sessions/actions.test.mjs"
+ },
+ {
+  "file": "src/sessions/actions.mjs",
+  "find": "try { rmSync(tmpFor(name), { recursive: true, force: true }); } catch {}",
+  "replace": "",
+  "test": "src/sessions/actions.test.mjs"
+ },
+ {
+  "file": "src/home/home.mjs",
+  "find": "if (![\"busy\", \"asking\", \"starting\", \"look\"].includes(row.state)) return close(row);",
+  "replace": "return close(row);",
+  "test": "src/home/home.test.mjs"
+ },
+ {
+  "file": "src/home/home.mjs",
+  "find": "if (state.question) {\n      const order",
+  "replace": "if (false) {\n      const order",
+  "test": "src/home/home.test.mjs"
+ },
+ {
+  "file": "src/home/view.mjs",
+  "find": "const start = `${NEEDS_LOOK.has(row.state) ? \"!\" : \" \"}",
+  "replace": "const start = `${\" \"}",
+  "test": "src/home/home.test.mjs"
+ },
+ {
+  "file": "bin/gopilot.mjs",
+  "find": "if (command === \"_event\") return (await import(\"../src/sessions/events.mjs\")).main(rest);",
+  "replace": "if (command === \"_event\") return 2;",
+  "test": "bin/gopilot.test.mjs"
+ },
+ {
+  "file": "scripts/gopilot-pane.sh",
+  "find": "\"${plan[@]:2}\" || code=$?",
+  "replace": "${plan[@]:2} || code=$?",
+  "test": "src/sessions/plan.test.mjs"
+ }
+]

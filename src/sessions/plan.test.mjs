@@ -33,9 +33,17 @@ test("the command keeps the folder as it is, uses the account and removes other 
   assert.ok(command.includes(`CLAUDE_CONFIG_DIR=${join(home, "accounts", "work")}`));
   assert.ok(command.includes("GOPILOT_SESSION=shop") && command.includes("DISABLE_AUTOUPDATER=1"));
   assert.ok(command.includes(`TMPDIR=${tmpFor("shop")}`) && command.includes(`CLAUDE_CODE_TMPDIR=${tmpFor("shop")}`));
-  assert.match(text, new RegExp(`--unit=gopilot-s-shop claude --session-id ${rec.conversation} --name shop --settings \\S+ --append-system-prompt-file \\S+$`));
+  assert.match(text, new RegExp(`--unit=gopilot-s-shop claude --session-id ${rec.conversation} --name shop --settings \\S+ --append-system-prompt-file .*testing\\.mjs$`));
   assert.deepEqual(limits.calls, ["s-shop"], "what a killed Claude left running is stopped first");
   if (process.platform !== "win32") assert.equal(statSync(tmpFor("shop")).mode & 0o777, 0o700);
+});
+
+test("a missing workflow text does not keep a session from opening", async () => {
+  make("textless");
+  const done = await plan("textless", process.pid, { accounts, limits: fakeLimits(), settings: { ...fakeSettings, workflowPath: () => join(home, "gone.md") } });
+  await endedMain(["textless", "143", String(process.pid)]);
+  assert.equal(done.ok, true);
+  assert.ok(!done.command.includes("--append-system-prompt-file"));
 });
 
 test("main runs without CLAUDE_CONFIG_DIR", async () => {

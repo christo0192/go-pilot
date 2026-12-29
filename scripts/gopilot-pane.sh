@@ -37,10 +37,11 @@ else
   code=1
 fi
 
-# A killed Claude leaves the window in its own drawing mode: undo that.
-if (( code != 0 )) && [[ -t 1 ]]; then
+# A killed Claude leaves the window in its own drawing mode: undo that. Never
+# jump in the window: when Claude did not start, its reason stands just above.
+if (( code > 128 )) && [[ -t 1 ]]; then
   stty sane 2>/dev/null || true
-  printf '\033[?1000l\033[?1002l\033[?1003l\033[?1004l\033[?1006l\033[?2004l\033[?1049l\033[?25h\033[<u\033[0m'
+  printf '\033[?1000l\033[?1002l\033[?1003l\033[?1004l\033[?1006l\033[?2004l\033[?47l\033[?25h\033[<u\033[0m'
 fi
 node "$ROOT/bin/gopilot.mjs" _ended "$name" "$code" "$$" || true
 exit "$code"

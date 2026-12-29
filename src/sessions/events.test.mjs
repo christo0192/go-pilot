@@ -44,10 +44,11 @@ test("/clear and /resume move the record to the other conversation, in any order
   updateSession("shop", () => ({ want: "open", turns: 4 }));
   const clear = [["end", at(first, { reason: "clear" })], ["start", at(next, { source: "clear" })]];
   for (const order of [clear, [...clear].reverse()]) {
-    updateSession("shop", () => ({ want: "open", conversation: first, turns: 4 }));
+    updateSession("shop", () => ({ want: "open", conversation: first, turns: 4, lastEnd: null }));
     for (const [word, input] of order) fire(word, input);
     const rec = getSession("shop");
     assert.deepEqual([rec.conversation, rec.turns, rec.want], [next, 0, "open"], "turns 0: a cleared conversation has no file yet");
+    assert.equal(rec.lastEnd, null, "the session itself did not end");
   }
   // A late report about the old conversation must not touch the new one.
   updateSession("shop", () => ({ turn: "busy" }));

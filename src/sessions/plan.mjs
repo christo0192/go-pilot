@@ -1,5 +1,5 @@
 // What scripts/gopilot-pane.sh runs, and what it says when Claude has ended.
-import { closeSync, mkdirSync, openSync, readSync, readdirSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { isFolder } from "./folders.mjs";
 import { lockOwner, tryLock, unlock } from "./locks.mjs";
@@ -84,7 +84,9 @@ export async function plan(name, pid, deps = {}) {
       `GOPILOT_SESSION=${name}`, `TMPDIR=${tmp}`, `CLAUDE_CODE_TMPDIR=${tmp}`, "DISABLE_AUTOUPDATER=1",
       ...scope,
       "claude", ready.resume ? "--resume" : "--session-id", rec.conversation, "--name", name,
-      "--settings", settingsFile, "--append-system-prompt-file", workflow,
+      "--settings", settingsFile,
+      // A missing text must not keep a session from opening.
+      ...(existsSync(workflow) ? ["--append-system-prompt-file", workflow] : []),
     ];
     const still = updateSession(name, (r) => ({
       turn: "idle",

@@ -3,6 +3,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export function ownHome(prefix = "gopilot-sessions-") {
   const home = mkdtempSync(join(tmpdir(), prefix));
@@ -44,5 +45,5 @@ export function fakeLimits() {
   };
 }
 
-// Stands for src/guard/settings.mjs.
-export const fakeSettings = { renderSettings: () => "/state/session-settings.json", workflowPath: () => "/repo/workflow.md" };
+// Stands for src/guard/settings.mjs. Any existing file will do as the workflow.
+export const fakeSettings = { renderSettings: () => "/state/session-settings.json", workflowPath: () => fileURLToPath(import.meta.url) };
