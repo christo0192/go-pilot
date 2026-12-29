@@ -18,6 +18,8 @@
   { "file": "src/guard/commands.mjs", "find": ".replace(/^([^@]+)@.*$/, \"$1\")", "replace": "", "test": "src/guard/guard.test.mjs" },
   { "file": "src/guard/shell.mjs", "find": "return cmds.length ? { cmds } : { unknown: true };", "replace": "return { unknown: true };", "test": "src/guard/guard.test.mjs" },
   { "file": "src/guard/guard.mjs", "find": "if (typeof tool !== \"string\") return {", "replace": "if (typeof tool !== \"string\") return null && {", "test": "src/guard/guard.test.mjs" },
+  { "file": "src/guard/commands.mjs", "find": "if (name === \"tmux\") return this.tmux(", "replace": "if (name === \"tmux\") return null && this.tmux(", "test": "src/guard/guard.test.mjs" },
+  { "file": "src/guard/git.mjs", "find": "if (options.includes(\"--tags\") ||", "replace": "if (false ||", "test": "src/guard/guard.test.mjs" },
   { "file": "config/guard.json", "find": "\"words\": [\"pr\", \"merge\"]", "replace": "\"words\": [\"pr\", \"merged\"]", "test": "src/guard/guard.test.mjs" },
   { "file": "config/session-settings.json", "find": "_guard 2>/dev/null || printf '%s'", "replace": "_guard 2>/dev/null || true; : '%s'", "test": "src/guard/guard.test.mjs" },
   { "file": "config/session-settings.json", "find": "_event prompt 2>/dev/null || true", "replace": "_event prompt", "test": "src/guard/guard.test.mjs" },

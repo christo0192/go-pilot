@@ -185,6 +185,23 @@ test("scripts and services that go live, and their harmless neighbours", () => {
   assert.deepEqual(["npm run build", "npm run predeploy-check", "npm run lint -- deploy", "redis-cli get deploy", "git rm src/app.js", "git rm -r --cached src", "git rm -rn src", "gopilot account list", "supabase functions serve", "supabase migration up", "supabase migration list --linked", "prisma migrate dev"].filter((c) => ask(c)), []);
 });
 
+test("more services that go live, and commands started in tmux, screen or script", () => {
+  const missed = [
+    "npx firebase-tools@13 deploy", "firebase --project shop deploy", "ntl deploy -p", "npx aws-cdk@2 destroy", "cdk --app x deploy", "cargo --locked publish", "pnpm unpublish x", "yarn npm deprecate x y",
+    "aws s3 rm s3://b/x", "aws s3 rb s3://b --force", "aws --region=eu-west-1 rds delete-db-instance --db-instance-identifier x", "aws iam --output json remove-user-from-group --user-name x", "aws s3api delete-object --bucket b --key k",
+    "rake db:drop", "rails db:migrate db:reset", "RAILS_ENV=production rails db:drop:all", "git push --follow-tags", "git push origin tag v2", "git push origin refs/tags/x",
+    "tmux new-session -ds build 'rm -rf src'", "tmux -L x new-window -n a -t s 'git push --force'", "tmux split-window rm -rf src", "tmux new -d 'ls' \\; split-window 'rm -rf src'", "tmux send-keys -t s:1 'rm -rf src' Enter", "tmux send-keys -t s 'rm -rf src' C-m",
+    "script -c 'rm -rf src'", "script log.txt --command 'rm -rf src'", "script --command='rm -rf src' x", "script -q /dev/null rm -rf src", "screen -dmS x bash -c 'rm -rf src'",
+  ].filter((c) => ask(c) === null);
+  assert.deepEqual(missed, []);
+  const noisy = [
+    "firebase emulators:start", "firebase deploy --dry-run", "netlify dev", "netlify deploy", "cdk diff", "cdk synth", "cargo build --release", "cargo publish --dry-run", "npm view x deprecated",
+    "aws s3 ls", "aws ec2 describe-instances", "aws --profile delete-me iam list-users", "aws s3 cp delete-x.txt s3://b/", "aws logs filter-log-events --filter-pattern delete-user", "rails db:migrate", "rails db:rollback", "rails routes",
+    "git push origin feature", "git tag v1.2.0", "git push origin feature-v1.2", "tmux ls", "tmux new -d -s web 'npm run dev'", "tmux kill-session -t web", "tmux attach -t x", "tmux send-keys -t s 'npm test' Enter", "tmux capture-pane -p -t s", "script -qc 'npm test' /dev/null", "script log.txt", "screen -ls", "screen -dmS web npm run dev",
+  ].filter((c) => ask(c) !== null);
+  assert.deepEqual(noisy, []);
+});
+
 test("SQL in a tool that also searches texts", () => {
   const got = (tool, input) => judge({ tool_name: tool, tool_input: input }, fakeContext());
   for (const q of [
