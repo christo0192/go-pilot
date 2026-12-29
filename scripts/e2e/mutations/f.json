@@ -3,60 +3,60 @@
     "file": "skills/gopilot-auto/auto.mjs",
     "find": "if (existsSync(last.dir) && codeId(last.dir) === last.code) return;",
     "replace": "return;",
-    "test": "scripts/auto-skill.test.mjs"
+    "test": "scripts/auto-skill.test.mjs::a check counts only if it passed"
   },
   {
     "file": "skills/gopilot-auto/auto.mjs",
     "find": "|| !said.includes(flat(opts.quote))",
     "replace": "",
-    "test": "scripts/auto-skill.test.mjs"
+    "test": "scripts/auto-skill.test.mjs::the user's yes cannot be made up"
   },
   {
     "file": "skills/gopilot-auto/auto.mjs",
     "find": "if (n > MAX_IDLE) return \"\";",
     "replace": "",
-    "test": "scripts/auto-skill.test.mjs"
+    "test": "scripts/auto-skill.test.mjs::Claude's stop hook sends the agent back"
   },
   {
     "file": "skills/gopilot-auto/auto.mjs",
     "find": "decision: \"block\"",
     "replace": "decision: \"approve\"",
-    "test": "scripts/auto-skill.test.mjs"
+    "test": "scripts/auto-skill.test.mjs::Claude's stop hook sends the agent back"
   },
   {
     "file": "skills/gopilot-auto/auto.mjs",
     "find": "codeId(process.cwd()) === s.startCode",
     "replace": "false",
-    "test": "scripts/auto-skill.test.mjs"
+    "test": "scripts/auto-skill.test.mjs::steps cannot be skipped"
   },
   {
     "file": "skills/gopilot-auto/auto.mjs",
     "find": "GIT_OBJECT_DIRECTORY: join(tmp, \"objects\"), ",
     "replace": "",
-    "test": "scripts/auto-skill.test.mjs"
+    "test": "scripts/auto-skill.test.mjs::committing the checked code"
   },
   {
     "file": "skills/gopilot-auto/auto.mjs",
     "find": "if (!open) return;",
     "replace": "return;",
-    "test": "scripts/auto-skill.test.mjs"
+    "test": "scripts/auto-skill.test.mjs::open review findings lead back"
   },
   {
     "file": "skills/gopilot-auto/auto.mjs",
     "find": "if (fresh.failed >= MAX_FAILED_CHECKS)",
     "replace": "if (false)",
-    "test": "scripts/auto-skill.test.mjs"
+    "test": "scripts/auto-skill.test.mjs::five failed checks in a row"
   },
   {
     "file": "skills/gopilot-auto/auto.mjs",
     "find": "if (idle >= MAX_IDLE)",
     "replace": "if (idle >= 1000 || idle >= MAX_IDLE && process.exit(0))",
-    "test": "scripts/auto-skill.test.mjs"
+    "test": "scripts/auto-skill.test.mjs::drive keeps any command-line agent"
   },
   {
     "file": "skills/gopilot-auto/auto.mjs",
     "find": "if (bad.length) throw",
     "replace": "if (false) throw",
-    "test": "scripts/auto-skill.test.mjs"
+    "test": "scripts/auto-skill.test.mjs::a check counts only if it passed"
   }
 ]
