@@ -23,7 +23,7 @@ export function nextKey(kind, lines) {
 // Which part of Go-pilot asked: its hook, its rule, or (null) something else in Claude.
 export function askedBy(lines) {
   const text = flat(lines);
-  if (/Go-pilot asks first|Hook PreToolUse|requires confirmation for/i.test(text)) return "hook";
+  if (/Go-pilot asks first|Go-pilot safety check could not run|Hook PreToolUse|requires confirmation for/i.test(text)) return "hook";
   if (/(ask|permission) rule/i.test(text)) return "rule";
   return null;
 }
