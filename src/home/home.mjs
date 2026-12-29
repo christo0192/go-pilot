@@ -179,6 +179,7 @@ export async function main() {
       process.stdin.resume();
       paused = false; shown = "";
       await readAccounts();
+      if (what === "import") await readImport();
     },
   });
   const { state } = home;
@@ -190,6 +191,11 @@ export async function main() {
       state.noAccount = names.length === 0;
       warnings = accounts ? await accounts.accountWarnings() : ["The accounts part is missing. Run the Go-pilot setup again."];
     } catch { warnings = ["The accounts could not be read. Run: gopilot doctor"]; }
+  }
+
+  // Asks Windows, which can block for some seconds: only while Home is on the
+  // screen already, and not again and again.
+  async function readImport() {
     try { state.canImport = Boolean(importer && await importer.importAvailable()); } catch { state.canImport = false; }
   }
 
@@ -253,7 +259,7 @@ export async function main() {
       else if (!await limits.scopeActive("herdr")) fixedNotes.push("The memory limit for all windows together starts the next time Linux restarts.");
     } catch { fixedNotes.push("Memory limits could not be checked. Run: gopilot doctor"); }
   }
-  if (!screen) { draw(); return 0; }
+  if (!screen) { await readImport(); draw(); return 0; }
 
   const look = async () => { try { state.windows = windows ? await windows.windowsHealth() : null; } catch { state.windows = null; } };
   look();
@@ -274,5 +280,6 @@ export async function main() {
   process.stdin.on("data", onData).on("end", () => finish(0));
   process.stdin.resume();
   draw();
+  setTimeout(() => readImport().then(draw), 200);
   return new Promise(() => {}); // until the owner leaves
 }
