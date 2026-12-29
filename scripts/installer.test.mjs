@@ -528,7 +528,7 @@ test("setup.cmd opened from a PowerShell 7 window still finds the basic commands
   const dir = mkdtempSync(join(tmpdir(), "gopilot-setup-"));
   copyFileSync(join(root, "setup.cmd"), join(dir, "setup.cmd"));
   writeFileSync(join(dir, "setup-windows.ps1"), 'param($BootstrapPath, [switch]$SkipGatewayKey)\r\n"key=$SkipGatewayKey path=$env:PSModulePath"\r\nexit 0\r\n');
-  const r = spawnSync("cmd.exe", ["/d", "/c", "setup.cmd", "-SkipGatewayKey"], {
+  const r = spawnSync("cmd.exe", ["/d", "/c", ".\\setup.cmd", "-SkipGatewayKey"], {
     cwd: dir, encoding: "utf8", env: { ...process.env, TEMP: dir, TMP: dir, PSModulePath: "C:\\only-for-powershell-7" },
   });
   assert.equal(r.status, 0, r.stderr);
