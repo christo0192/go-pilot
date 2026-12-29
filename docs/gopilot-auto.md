@@ -29,7 +29,7 @@ It first decides how much damage a mistake could do, and picks a lane.
 | Run the checks and the real program | yes | yes | yes |
 | Review | reads it once | another agent | another agent |
 | Try it like a real person | | yes | yes |
-| Get your yes | | yes | yes |
+| Get your yes | only to publish | yes | yes |
 | Publish, then use it once for real | if you asked | if you asked | if you asked |
 | Report: works, not tested, what you must do | yes | yes | yes |
 

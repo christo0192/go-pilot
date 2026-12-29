@@ -60,8 +60,22 @@ test("a normal run goes through every step in order and ends with the report", (
 
 test("the small lane is short and needs nobody else", () => {
   const p = project(); toReview(p, "small");
-  p.write("review.md", REVIEW(0)); p.ok("done", "read it once"); p.ok("skip", "not asked to publish");
-  p.write("report.md", REPORT); assert.match(p.ok("done", "written"), /finished, 8 of 8/);
+  p.write("review.md", REVIEW(0)); assert.match(p.ok("done", "read it once"), /Get the user's yes/); assert.match(p.ok("skip", "not asked to publish"), /Write the report/);
+  p.write("report.md", REPORT); assert.match(p.ok("done", "written"), /finished, 9 of 9/);
+});
+
+test("the small lane does not publish without the user's words either", () => {
+  const p = project(); toReview(p, "small"); p.write("review.md", REVIEW(0)); p.ok("done", "read it once");
+  p.no(/has not said yes/, "done", "pushed, merged and released");
+  assert.match(p.ok("done", "--quote", MAY), /Ship it/); assert.match(p.ok("done", "merged"), /which words of theirs allowed it/);
+});
+
+test("words that only look like a no are a yes", () => {
+  for (const yes of ["Yes, I want you to merge it", "The payment and the deployment are fine, go", "go ahead, important!"]) {
+    const p = project(); toApprove(p); p.ok("ask", "Merge now?"); assert.match(p.ok("answer", "--yes", yes), /Ship it/, yes);
+  }
+  const p = project(); toApprove(p); p.ok("ask", "Merge now?");
+  for (const no of ["don't", "please dont", "you shouldn’t", "I can't say yet", "nope"]) p.no(/has a "no" in it/, "answer", "--yes", no);
 });
 
 test("every open step says it is not finished, and hides no command", () => {

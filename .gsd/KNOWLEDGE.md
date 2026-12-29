@@ -158,3 +158,6 @@ doesn't validate names against PI_BUILTIN_TOOLS. Revisit if these surface at sca
 - Let someone else review what you built yourself: the review of `gopilot-auto` found that "No, do not merge" was
   accepted as a yes. All of its own tests were green.
 - Every push to a pull request restarts its checks. Collect fixes, push once, then wait.
+- A check that runs a command for someone else must read it the way the runner does: `check "a && b"` goes through a
+  shell, `check rm -rf x` works without the dashes. The safety check missed both.
+- An installer that stops half way must leave a mark. "Already current" compares commits, not results.

@@ -13,6 +13,7 @@ const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "ash", "fish"]);
 const POWERSHELLS = new Set(["powershell", "pwsh"]);
 const INTERPRETERS = new Set(["python", "python3", "node", "ruby", "perl", "php", "deno", "bun"]);
 const DATABASES = new Set(["psql", "mysql", "mariadb", "sqlite3", "duckdb", "sqlcmd", "bq", "clickhouse-client", "supabase", "prisma", "wrangler"]);
+const AUTO_TEXT = new Set(["start", "lane", "done", "skip", "back", "pause", "ask", "answer", "next", "status", "abandon"]);
 const SQL = /\b(?:drop\s+(?:table|database|schema|view|column|index|type|function|role|user|policy|trigger|materialized)|truncate\s+["\w]+|delete\s+from)\b/i;
 // Calls that delete, in the languages of INTERPRETERS. 2 = the path, when it is written out in full.
 const CODE_DELETES = /(?:\b(?:rmtree|rmSync|rimraf|rm_rf|rm_r|remove_entry_secure|remove_tree|unlinkSync|rmdirSync|removedirs|unlink|rmdir|os\.remove|File\.delete)|\bfs\w{0,20}(?:\.promises)?\.rm|\brm(?=\s{0,9}\(.{0,200}\brecursive\b))\s{0,99}\(\s{0,99}(?:(['"])([^'"\\\n]{1,500})\1\s{0,99}[,)])?/g;
@@ -306,10 +307,16 @@ class Walk {
       const start = at < 0 ? -1 : words.findIndex((w, i) => i > at + 1 && (isDeleter(w) || SHELLS.has(path.basename(w)) || DATABASES.has(w) || INTERPRETERS.has(bareName(w)) || w === "find"));
       if (start > 0) return again(rest.slice(start), {}, { cwds: [null], remote: true });
     }
-    // Go-pilot's own "check" and "drive" run the command behind the dashes.
-    if (name === "node" && /(^|\/)auto\.mjs$/.test(words[0] ?? "") && ["check", "drive"].includes(words[1])) {
-      const at = words.indexOf("--");
-      return at < 0 ? null : again(rest.slice(at + 1));
+    // Go-pilot's own "check" and "drive" run a command, one word of theirs as a whole
+    // command line. What the other words of auto.mjs get is text, not code.
+    const own = name === "node" ? afterOptions(words, "") : -1;
+    if (own >= 0 && /(^|\/)auto\.mjs$/.test(words[own] ?? "")) {
+      const word = words[own + 1], dashes = words.indexOf("--", own);
+      if (word === "check" || word === "drive") {
+        const at = dashes >= 0 ? dashes + 1 : word === "check" && words[own + 2] !== "--drop" ? own + 2 : words.length;
+        return at === words.length - 1 ? shell(rest[at]) : again(rest.slice(at));
+      }
+      if (AUTO_TEXT.has(word)) return null;
     }
 
     const wrapper = Object.hasOwn(WRAPPERS, name) ? WRAPPERS[name] : null;

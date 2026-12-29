@@ -56,11 +56,11 @@ Write, with counts of what is still open:
 If a count is not 0, this sends you back to the build step.` },
   { id: "simulate", title: "Try it like a real person", lanes: BIG, skip: true, fresh: true, text: () => `Go through the "Users" list in the plan with the real program, without a script. Read the whole result from start to end.
 Skip only if no person uses this directly.` },
-  { id: "approve", title: "Get the user's yes", lanes: BIG, fresh: true, skip: (s) => Boolean(s.refused), text: (s) => s.refused ? `The user said no: "${s.refused}"
+  { id: "approve", title: "Get the user's yes", lanes: ALL, fresh: true, skip: (s) => Boolean(s.refused) || s.lane === "small", text: (s) => s.refused ? `The user said no: "${s.refused}"
 If they want something changed, go back. If they do not want it published, skip this step; nothing is published then.
 If you are not sure what they want, ask again.` : `Before anything that cannot be undone or that people will notice (merge, release, deploy, delete, send): tell the user what
 will happen, what was tested and what was not, and ask for a yes.
-If their request already allows it, quote that whole sentence instead.`,
+If their request already allows it, quote that whole sentence instead.${s.lane === "small" ? "\nSkip if the user did not ask to publish; nothing is published then." : ""}`,
     how: (s) => s.refused ? `${CMD} back "<what they want changed>"` : `${CMD} ask "<what will happen, and your question>"\n  or: ${CMD} done --quote "<the whole sentence of theirs that allows it>"` },
   { id: "ship", title: "Ship it", lanes: ALL, skip: true, text: () => `Commit, open the pull request, wait until every automatic check is green, then merge or release if you were allowed to.
 Never ignore or retry away a red check: find its cause. If the code must change for that, go back.
@@ -191,7 +191,7 @@ function needFreshCheck(s, home) {
   reopen(s, "check", "review", "simulate", "approve");
   outOfDate(s, home, "The code changed after the last check, so that check no longer counts. Run the checks again.", last.code, now);
 }
-const FORBIDS = /\b(?:no|not|never|without|cannot|stop|wait|\w+n['’]?t)\b/i;
+const FORBIDS = /\b(?:no|nope|not|never|without|cannot|stop|wait|(?:do|does|did|ca|wo|is|are|was|were|has|have|had|should|would|could|must|need)n['’]?t)\b/i;
 const PROOF = {
   plan(s, home) {
     const text = needFile(home, "plan.md", s.lane === "small" ? ["Done when"] : ["Done when", "Users", "Goes live", "Undo"]);
@@ -234,7 +234,7 @@ const PROOF = {
   ship(s, home, o) {
     const last = lastPassed(s); if (o.because || !last?.code || !existsSync(last.dir)) return;
     const now = snapshot(last.dir); if (now.id === last.code) return;
-    throw new Stop(`This is not the code that was checked${s.lane === "small" ? "" : " and allowed"}.${changedFiles(home, last.code, now)}
+    throw new Stop(`This is not the code that was checked and allowed.${changedFiles(home, last.code, now)}
 If you changed it: ${CMD} back "<what you changed and why>"
 If only the merge brought in the work of others: ${CMD} done --because "<how you know>" "<what you did>"`);
   },
@@ -298,7 +298,7 @@ const COMMANDS = {
     if (!canSkip(at, s)) throw new Stop(`"${at.title}" cannot be skipped.`);
     if (!text) throw new Stop("Give the reason. It goes into the report.", 2);
     if (at.fresh) needFreshCheck(s, home);
-    for (const id of at.id === "approve" ? ["approve", "ship", "after"] : [at.id]) s.done[id] = { skipped: text, at: new Date().toISOString() };
+    for (const id of at.id === "approve" ? ["approve", "ship", "after"].filter((id) => stepsOf(s).some((x) => x.id === id)) : [at.id]) s.done[id] = { skipped: text, at: new Date().toISOString() };
     s.said = null; save(home, s); return show(s, home);
   },
   back(argv) {
