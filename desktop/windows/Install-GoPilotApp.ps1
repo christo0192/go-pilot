@@ -45,7 +45,9 @@ foreach ($file in $files) {
 
 # Herdr/Windows Terminal profiles use this exact family name. Install one
 # checksum-pinned regular face per-user on every fresh install/update.
-& (Join-Path $InstallDir 'Install-GoPilotFont.ps1')
+# It is only for looks, so a failed download must not stop the installation.
+try { & (Join-Path $InstallDir 'Install-GoPilotFont.ps1') }
+catch { Write-Warning "The Go-pilot font was not installed: $($_.Exception.Message) Go-pilot works without it; some symbols may look different." }
 Copy-Item -Force (Join-Path $RepoWindowsPath 'desktop\assets\gopilot.ico') (Join-Path $InstallDir 'gopilot.ico')
 Copy-Item -Force (Join-Path $RepoWindowsPath 'desktop\assets\gopilot-icon.png') (Join-Path $InstallDir 'gopilot-icon.png')
 

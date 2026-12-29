@@ -1,6 +1,9 @@
 @echo off
 setlocal EnableExtensions
 title Go-pilot setup
+REM Opened from a PowerShell 7 window, this names folders that Windows PowerShell
+REM cannot use, and basic commands go missing. Empty means: use the normal ones.
+set "PSModulePath="
 set "SCRIPT_DIR=%~dp0"
 set "SETUP_DIR=%TEMP%\GoPilotSetup"
 set "SETUP_PS=%TEMP%\GoPilotSetup\setup-windows.ps1"

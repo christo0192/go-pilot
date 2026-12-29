@@ -141,6 +141,11 @@ test("the Windows app never touches the Windows .claude folder and keeps session
   assert.doesNotMatch(launcher, /'-lc'/);
 });
 
+test("a font that cannot be installed does not stop the Windows app", () => {
+  const app = readFileSync(join(root, "desktop/windows/Install-GoPilotApp.ps1"), "utf8");
+  assert.match(app, /try \{ & \(Join-Path \$InstallDir 'Install-GoPilotFont\.ps1'\) \}\s+catch \{ Write-Warning/);
+});
+
 test("voice paste is terminal-scoped and never submits Enter", () => {
   const ps = readFileSync(join(root, "desktop/windows/GoPilotVoice.ps1"), "utf8");
   assert.match(ps, /allowedProcesses/);
@@ -516,4 +521,17 @@ test("after a rollback the next start does not install the same update again", {
   assert.equal(act("Rollback"), false);
   assert.equal(act("Update"), true);
   assert.match(readFileSync(join(dir, "Go-pilot/logs/launcher.log"), "utf8"), /why it stopped/, "the log the person is sent to has the reason");
+});
+
+test("setup.cmd opened from a PowerShell 7 window still finds the basic commands", { skip: noPowerShell }, () => {
+  // The real setup.cmd; the stand-in for setup-windows.ps1 only prints what it got.
+  const dir = mkdtempSync(join(tmpdir(), "gopilot-setup-"));
+  copyFileSync(join(root, "setup.cmd"), join(dir, "setup.cmd"));
+  writeFileSync(join(dir, "setup-windows.ps1"), 'param($BootstrapPath, [switch]$SkipGatewayKey)\r\n"key=$SkipGatewayKey path=$env:PSModulePath"\r\nexit 0\r\n');
+  const r = spawnSync("cmd.exe", ["/d", "/c", "setup.cmd", "-SkipGatewayKey"], {
+    cwd: dir, encoding: "utf8", env: { ...process.env, TEMP: dir, TMP: dir, PSModulePath: "C:\\only-for-powershell-7" },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /key=True path=/);
+  assert.doesNotMatch(r.stdout, /only-for-powershell-7/);
 });

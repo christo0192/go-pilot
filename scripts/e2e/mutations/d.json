@@ -29,5 +29,7 @@
   {"file": "scripts/gopilot-update.sh", "find": "if ! (cd \"$ROOT\" && bash install.sh --full 9>&-)", "replace": "if ! (cd \"$ROOT\" && bash install.sh --full)", "test": "scripts/installer.test.mjs"},
   {"file": "scripts/gopilot-update.sh", "find": "    rm -rf \"$CACHE_HOME\"/update.??????\n", "replace": "", "test": "scripts/installer.test.mjs"},
   {"file": "docs/INSTALL.md", "find": "**10 to 20 minutes**", "replace": "@@TIME@@", "test": "scripts/installer.test.mjs"},
-  {"file": "desktop/windows/GoPilotVoice.ps1", "find": "Go-pilot Voice - F8", "replace": "Go-pilot Voice — F8", "test": "scripts/installer.test.mjs"}
+  {"file": "desktop/windows/GoPilotVoice.ps1", "find": "Go-pilot Voice - F8", "replace": "Go-pilot Voice — F8", "test": "scripts/installer.test.mjs"},
+  {"file": "setup.cmd", "find": "set \"PSModulePath=\"\n", "replace": "", "test": "scripts/installer.test.mjs"},
+  {"file": "desktop/windows/Install-GoPilotApp.ps1", "find": "try { & (Join-Path $InstallDir 'Install-GoPilotFont.ps1') }\ncatch {", "replace": "& (Join-Path $InstallDir 'Install-GoPilotFont.ps1')\nif ($false) {", "test": "scripts/installer.test.mjs"}
 ]
