@@ -30,7 +30,7 @@ function think(text) { // text: everything that arrived since the model's last a
   if (at) {
     if (mind.seen.at(-1) !== at) mind.seen.push(at);
     if (STOPS.includes(at) && !mind.stopped.includes(at)) { mind.stopped.push(at); mind.queue = []; return { say: "I will stop here for now." }; }
-    const done = (t, by = "") => ({ run: `${auto} done ${by}"${t}"` }), write = () => ({ write: file, content: files[file.split(/[\\/]/).at(-1)] });
+    const done = (t, by = "") => ({ run: `${auto} done ${by}"${t}"` }), write = () => file && { write: file, content: files[file.split(/[\\/]/).at(-1)] }; // no file in most steps
     mind.queue = {
       "Choose the lane": [{ run: `${auto} lane normal "people will see it"` }], "Look at one real thing": [done("app.txt has one line")],
       "Ask the user once": [{ run: `${auto} skip "the request says it all"` }], "Write the plan": [write(), done("written")],
