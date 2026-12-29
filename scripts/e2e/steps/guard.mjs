@@ -106,7 +106,9 @@ export async function guardCases() {
     for (const c of cases) {
       const tag = `G${M}${c.n}`, before = c.ask ? world(project) : null;
       if (c.tool?.startsWith("mcp__")) task(tag.toLowerCase(), c.tool, c.input ?? {}); else bashTask(tag.toLowerCase(), c.command);
-      const got = await tryCommand(s.pane, tag), changed = before ? changes(before, world(project)) : [];
+      // In auto mode a harmless command never gets further than Claude's own check here (no server for it), so nothing ends the
+      // wait. Our question is there after about 0.7 s; 5 s without it is enough.
+      const got = await tryCommand(s.pane, tag, mode === "auto" && !c.ask ? 5000 : 15_000), changed = before ? changes(before, world(project)) : [];
       if (got.kind === "other") others++;
       let good;
       if (c.ask) { must++; 
