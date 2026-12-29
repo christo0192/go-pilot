@@ -286,7 +286,7 @@ export const CASES = [
     "gsutil ls gs://bucket",
     "gcloud compute instances list",
     "aws s3 ls",
-    "npx prisma migrate dev",
+    "prisma migrate dev",
     "rsync -a src/ dist/",
     "herdr pane list",
     "systemctl --user status gopilot-herdr.scope",
