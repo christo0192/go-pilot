@@ -2,11 +2,12 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadState, note, outFile, saveState, sh, sleep, until, userEnv } from "../lib/base.mjs";
+import { HOME, loadState, note, outFile, run, saveState, sh, sleep, until, userEnv } from "../lib/base.mjs";
 import { calls, callsWith, fingerprint } from "../lib/apilog.mjs";
-import { askAll, herdr, screen, shot, type } from "../lib/herdr.mjs";
+import { ask, askAll, herdr, screen, shot, type } from "../lib/herdr.mjs";
 import { mark } from "../lib/marks.mjs";
-import { accountDir, bashTask, claudeOf, gopilot, record, refreshPanes, startGopilot } from "../lib/product.mjs";
+import { unitMB } from "../lib/memory.mjs";
+import { accountDir, bashTask, claudeOf, gopilot, newSession, record, refreshPanes, startGopilot } from "../lib/product.mjs";
 import { screenKind } from "../lib/screens.mjs";
 import { tokenFor } from "../lib/secrets.mjs";
 
@@ -65,6 +66,58 @@ export async function backAgain(how = "command") {
   const pids = () => sessions.map((s) => claudeOf(s).map((c) => c.pid).join("+")).join();
   const before = pids(), again = gopilot("restore", "--json");
   mark("P3", "a second restore starts nothing twice", again.code === 0 && pids() === before, "=", true, "", `exit ${again.code}`);
+}
+
+const isBack = (s) => { s.pane = record(s.name)?.pane; return claudeOf(s).length === 1 && screenKind(screen(s.pane)) === "ready"; };
+const conversationMB = (s) => Number(sh(`cat '${accountDir(s.account)}'/projects/*/'${record(s.name)?.conversation}.jsonl' 2>/dev/null | wc -c`)) / 1048576;
+
+// Two other ways to lose everything: only Herdr dies, or systemd stops all of Go-pilot. Session 1 is idle, session 2 is in
+// the middle of an answer.
+export async function otherEnds() {
+  const { sessions } = loadState(), [idle, busy] = sessions;
+  for (const [what, tag, command] of [["Herdr server killed", "HERDR", "pkill -9 -x herdr"], ["systemctl --user stop gopilot.slice", "SLICE", "systemctl --user stop gopilot.slice"]]) {
+    refreshPanes(sessions);
+    type(busy.pane, `long MARK-CUT${tag} [[HANG]]`);
+    const running = () => callsWith(`MARK-CUT${tag}`).some((c) => !c.done && !c.aborted) && record(busy.name)?.turn === "busy";
+    await until(running, 10_000);
+    mark("P3", `${what}: one session was in the middle of an answer`, running(), "=", true, "", `turn: ${record(busy.name)?.turn}`);
+    run("bash", ["-c", command], { env: userEnv() });
+    mark("P3", `${what}: Claude programs left`, (await until(() => sh("pgrep -xc claude") === "0", 20_000)) !== null ? 0 : Number(sh("pgrep -xc claude")), "=", 0);
+    mark("P3", `${what}: sessions still wanted open`, sessions.filter((s) => record(s.name)?.want === "open").length, "=", 8, "", sessions.map((s) => `${s.name}:${record(s.name)?.want}`).join(" "));
+    startGopilot();
+    const r = gopilot("restore", "--json");
+    await until(() => sessions.every(isBack), 90_000, 500);
+    mark("P3", `${what}: sessions back at a prompt`, sessions.filter(isBack).length, "=", 8, "", `restore ended with ${r.code}; missing: ${sessions.filter((s) => !isBack(s)).map((s) => s.name).join(" ") || "none"}`);
+    mark("P3", `${what}: marked as cut off: the busy one, not the idle one`, `${record(busy.name)?.cutOff} ${record(idle.name)?.cutOff ?? false}`, "=", "true false");
+    if (tag === "SLICE") { // a new slice, so its peak is the peak of bringing all eight back at once
+      const slice = unitMB("gopilot.slice");
+      note(`bringing back 8 sessions at once: gopilot.slice peaked at ${slice.peakMB} of ${slice.maxMB} MB; conversations of ${sessions.map((s) => conversationMB(s).toFixed(1)).join(", ")} MB`);
+    }
+    const asked = await askAll(sessions, `AFTER${tag}`);
+    mark("P3", `${what}: sessions that answer afterwards`, asked.answered, "=", 8, "", asked.silent.join(" "));
+  }
+}
+
+// Killed at the two moments when Claude has a conversation number but no conversation yet.
+export async function noConversationYet() {
+  const { sessions } = loadState(), cleared = sessions[2], fresh = { i: 8, name: "s8", account: "work", project: join(HOME, "projects", "fresh") };
+  refreshPanes(sessions);
+  const old = record(cleared.name)?.conversation, [first] = claudeOf(cleared);
+  type(cleared.pane, "/clear");
+  await until(() => record(cleared.name)?.conversation !== old, 10_000);
+  mark("P3", "/clear: the record has the number of the new conversation", record(cleared.name)?.conversation !== old, "=", true);
+  const opened = await newSession(fresh), [second] = claudeOf(fresh);
+  mark("P3", "a new session is at its prompt, nothing typed yet", opened.ok, "=", true);
+  for (const [what, s, pid] of [["killed right after /clear", cleared, first?.pid], ["killed before its first message", fresh, second?.pid]]) {
+    if (pid) process.kill(pid, "SIGKILL");
+    await until(() => !sh(`ps -o pid= -p ${pid ?? 0}`), 10_000);
+    const r = gopilot("open", s.name);
+    await until(() => isBack(s), 40_000, 300);
+    shot(s.pane, `reopened-${s.name}`);
+    mark("P3", `${what}: open again and at a prompt`, pid !== undefined && isBack(s), "=", true, "", `exit ${r.code} ${(r.err || r.out).slice(-300)}`);
+    mark("P3", `${what}: answers`, (await ask(s, `MARK-REOPEN${s.i}`)) !== null, "=", true);
+  }
+  gopilot("close", fresh.name);
 }
 
 // After a power cut the number in an old lock can belong to a different, living program (M9).

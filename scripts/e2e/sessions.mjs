@@ -12,7 +12,7 @@ import { claudeOf, addAccount, newSession, refreshPanes, startGopilot, writeMain
 import { askAll, herdrUp, shot } from "./lib/herdr.mjs";
 import { meminfo } from "./lib/memory.mjs";
 import { manyAtOnce, oneBigProgram, judgeKills, runawayPane, sixBuilds } from "./steps/load.mjs";
-import { breakOff, crash, backAgain, staleLock } from "./steps/crash.mjs";
+import { breakOff, crash, backAgain, noConversationYet, otherEnds, staleLock } from "./steps/crash.mjs";
 import { accountsApart, nothingLeaked } from "./steps/privacy.mjs";
 import { guardCases } from "./steps/guard.mjs";
 
@@ -73,7 +73,7 @@ async function wave() {
 const STEPS = {
   api: startApi, start, up, alive, wave,
   p1: manyAtOnce, p1b: sixBuilds, p2: oneBigProgram, p2b: runawayPane, kills: judgeKills,
-  p3a: breakOff, crash, p3b: backAgain, lock: staleLock,
+  p3a: breakOff, crash, p3b: backAgain, lock: staleLock, ends: otherEnds, early: noConversationYet,
   p4a: accountsApart, p4b: nothingLeaked, p6: guardCases,
   // A failed installation is one failed mark; what was installed is still tried.
   installed: async (code) => mark("INSTALL", "install.sh --full on a machine with nothing installed: exit code", Number(code), "=", 0),

@@ -46,7 +46,7 @@ jobs:
         if: matrix.part == 'load-crash-accounts'
         run: |
           step() { bash scripts/e2e/as-owner.sh /opt/harness/node /home/owner/harness/scripts/e2e/sessions.mjs "$@"; }
-          for s in up p1 p4a p2 p3a crash p3b lock p4b; do step "$s"; done
+          for s in up p1 p4a p2 p3a crash p3b lock ends early p4b; do step "$s"; done
           step verdict INSTALL SELF FIRST P1 P2 P3 P4
       - name: Dangerous commands ask first
         if: matrix.part == 'asking-first'
