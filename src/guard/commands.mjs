@@ -45,6 +45,11 @@ const LAUNCHERS = [ // "pnpm dlx vercel", "uv run psql"
 ];
 const BEHIND_DASHES = new Set(["dotenv", "doppler", "op", "mise", "direnv", "wsl"]); // "dotenv -- supabase db push"
 
+// What starts or types a command in tmux, and which of its options take a value.
+const TMUX_STARTS = Object.fromEntries([
+  ["new new-session", "ceFfnstxy"], ["neww new-window", "ceFnt"], ["splitw split-window", "ceFlpt"],
+  ["respawnp respawn-pane respawnw respawn-window", "cet"], ["run run-shell", "cdt"], ["popup display-popup", "bcdehSstTwxy"], ["send send-keys", "cNt"],
+].flatMap(([names, valued]) => names.split(" ").map((n) => [n, valued])));
 const PRINTERS = new Set(["echo", "printf"]);
 
 const deletion = (reason) => ({ group: "deletion", reason });
@@ -235,7 +240,7 @@ class Walk {
     if (level > 20) throw new Unclear("nested too deeply");
     if (!args.length) return null;
     const again = (rest, ioMore = {}, stMore = {}) => this.run(rest, { ...st, ...stMore }, { ...io, ...ioMore }, level + 1);
-    const shell = (text, more = {}) => this.text(plain(text), { cwds: st.cwds, remote: st.remote, ...more });
+    const shell = (text, more = {}) => this.text(plain(text), { remote: st.remote, ...more, cwds: more.cwds ?? st.cwds });
     if (args[0] === "--") return again(args.slice(1));
     const command = plain(args[0]);
     let name = bareName(command).replace(/\.exe$/i, "");
@@ -272,6 +277,9 @@ class Walk {
       do at += /o$/.test(words[at]) ? 2 : 1; while (/^[-+]/.test(words[at] ?? ""));
       return at < rest.length ? shell(rest[at]) : null;
     }
+    if (name === "script") return this.script(rest, words, again, shell);
+    if (name === "tmux") return this.tmux(rest, words, again, shell);
+    if (name === "screen") return again(rest.slice(skipOptions(words, "cehpStTX")));
     if (name === "su") { const at = words.indexOf("-c"); return at >= 0 && at + 1 < rest.length ? shell(rest[at + 1]) : null; }
     if (POWERSHELLS.has(name)) return this.powershell(rest, words, io, shell);
     if (name === "cmd") {
@@ -348,10 +356,37 @@ class Walk {
       if (found) return found;
     }
     const flagged = (flags) => words.some((w) => flags.some((f) => w === f || w.startsWith(`${f}=`)));
-    const rule = this.ctx.rules.commands.find((r) => r.cmd.split("|").includes(name) && hasWords(words, r.words)
+    const rule = this.ctx.rules.commands.find((r) => r.cmd.split("|").includes(name) && hasWords(r.valued ? without(words, r.valued) : words, r.words)
       && (!r.anywhere || words.some((w) => r.anywhere.includes(w))) && (!r.mentions || words.some((w) => w.includes(r.mentions)))
       && (!r.flags || flagged(r.flags)) && !(r.unless && flagged(r.unless)));
     return rule && !words.includes("--help") ? { group: rule.group, reason: rule.says } : null;
+  }
+
+  // script -qc 'command' log, or on macOS: script -q log command
+  script(rest, words, again, shell) {
+    for (let i = 0; i < words.length; i += 1) {
+      if (words[i].startsWith("--command=")) return shell(rest[i].slice("--command=".length));
+      if (words[i] === "--command" || /^-[aefqr]*c$/.test(words[i])) return shell(rest[i + 1] ?? "");
+    }
+    return again(rest.slice(skipOptions(words, "EIOBTmot") + 1));
+  }
+
+  // "tmux new -d 'command'", "tmux send-keys -t x 'command' Enter"; ";" separates tmux commands.
+  tmux(rest, words, again, shell) {
+    let from = skipOptions(words, "cfLST");
+    while (from < words.length) {
+      const semi = words.indexOf(";", from);
+      const end = semi < 0 ? words.length : semi;
+      const valued = TMUX_STARTS[words[from]];
+      if (valued !== undefined) {
+        const at = from + 1 + skipOptions(words.slice(from + 1, end), valued);
+        const typed = rest.slice(at, end).filter((w) => !/^(?:Enter|KPEnter|C-[a-z])$/.test(w));
+        const found = typed.length ? shell(typed.join(" "), { cwds: words.slice(from, at).some((w) => /^-[a-zA-Z]*c/.test(w)) ? [null] : undefined }) : null;
+        if (found) return found;
+      }
+      from = end + 1;
+    }
+    return null;
   }
 
   // Code in another language. A path that is written out in full is judged like "rm path".
@@ -474,12 +509,25 @@ function afterOptions(words, valued) {
   return at;
 }
 
+// Where the options end; `valued` are the letters whose value may be the next word ("-ds name").
+function skipOptions(words, valued) {
+  let at = 0;
+  while (/^-./.test(words[at] ?? "")) {
+    if (words[at] === "--") return at + 1;
+    const letter = words[at].startsWith("--") ? -1 : [...words[at]].findIndex((l) => valued.includes(l));
+    at += letter > 0 && letter === words[at].length - 1 ? 2 : 1;
+  }
+  return Math.min(at, words.length);
+}
+
+const without = (words, valued) => words.filter((w, i) => !valued.includes(w) && !valued.includes(words[i - 1]));
+
 // True when the plain words start with `wanted`. A word right after an option may be that option's value.
 export function hasWords(words, wanted) {
   let found = 0;
   for (let i = 0; i < words.length && found < wanted.length; i += 1) {
     if (words[i].startsWith("-")) continue;
-    if (wanted[found].split("|").includes(words[i])) found += 1;
+    if (wanted[found].split("|").some((x) => (x.endsWith("*") ? words[i].startsWith(x.slice(0, -1)) : x === words[i]))) found += 1;
     else if (!(i > 0 && words[i - 1].startsWith("-") && !words[i - 1].includes("="))) return false;
   }
   return found === wanted.length;

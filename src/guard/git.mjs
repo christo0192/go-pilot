@@ -6,6 +6,7 @@ import { UNKNOWN } from "./shell.mjs";
 const deletion = (reason) => ({ group: "deletion", reason });
 const production = (reason) => ({ group: "production", reason });
 const FORCED = "pushes with force, which can overwrite work of other people on the server";
+const TAGS = "sends version tags to the server, which often starts a release";
 
 // st.cwds = the folders the command may run in; st.moved = the branch was changed earlier in the command.
 export function judgeGit(rest, st, io, ctx) {
@@ -72,6 +73,7 @@ function push(options, names, cwds, st, io, ctx) {
   if (options.some((w) => w.startsWith("--force") || w === "--mirror" || /^-[a-z]*f/.test(w))) return production(FORCED);
   if (options.some((w) => w === "--delete" || w === "--prune" || /^-[a-z]*d/.test(w))) return production("deletes a branch on the server");
   if (options.includes("--all") || options.includes("--branches")) return production("sends all branches to the server, the live branch too");
+  if (options.includes("--tags") || options.includes("--follow-tags")) return production(TAGS);
   if (io.list) return production("pushes branches from a list that another command makes");
   const valued = new Set(options.filter((_, i) => /^(-o|--push-option|--receive-pack|--repo)$/.test(options[i - 1] ?? "")));
   const refs = names.filter((n) => !valued.has(n)).slice(1);
@@ -80,6 +82,7 @@ function push(options, names, cwds, st, io, ctx) {
     if (ref.startsWith("+")) return production(FORCED);
     if (ref.startsWith(":")) return production("deletes a branch on the server");
     const to = ref.slice(ref.lastIndexOf(":") + 1).replace(/^refs\/heads\//, "");
+    if (/^(?:refs\/tags\/|tag$|v?\d+\.\d)/.test(to)) return production(TAGS);
     if (to.includes(UNKNOWN)) return production("pushes to a branch that is only known when the command runs");
     targets.push(to === "HEAD" || to === "@" ? null : to);
   }
