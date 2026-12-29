@@ -8,7 +8,7 @@
   { "file": "src/guard/mcp.mjs", "find": "if (!reads) return ask(", "replace": "if (false) return ask(", "test": "src/guard/guard.test.mjs" },
   { "file": "src/guard/paths.mjs", "find": "if (target === null) { at = next; continue; }", "replace": "if (true) { at = next; continue; }", "test": "src/guard/guard.test.mjs" },
   { "file": "src/guard/paths.mjs", "find": "if (inside(real, temp)) return null;", "replace": "", "test": "src/guard/guard.test.mjs" },
-  { "file": "src/guard/paths.mjs", "find": "if (build >= 0 && disk.ignored(", "replace": "if (build >= 0 || disk.ignored(", "test": "src/guard/guard.test.mjs" },
+  { "file": "src/guard/paths.mjs", "find": "if (build >= 0 && ignored(", "replace": "if (build >= 0 || ignored(", "test": "src/guard/guard.test.mjs" },
   { "file": "src/guard/shell.mjs", "find": "if (plain) cmd.here.push([body]);", "replace": "if (true) continue;", "test": "src/guard/guard.test.mjs" },
   { "file": "src/guard/guard.mjs", "find": "result = { reason: COULD_NOT_READ };", "replace": "result = null;", "test": "src/guard/guard.test.mjs" },
   { "file": "config/session-settings.json", "find": "PowerShell|Monitor|", "replace": "PowerShell|", "test": "src/guard/guard.test.mjs" },
