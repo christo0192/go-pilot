@@ -5,6 +5,7 @@
 # Brings a fresh machine to a working Go-pilot "pure-anthropic core":
 #   - ensures Node >=22, Docker, and the docker-compose plugin are present
 #   - templates deploy/.env and merges new default keys without changing values
+#   - puts the `gopilot` command in ~/.local/bin
 #   - fetches the Mem0 build context (sparse clone) if missing
 #   - brings up the Tier-2 memory stack (Mem0 + pgvector) via docker compose
 #   - smoke-tests (node --test) and waits for Mem0 to answer on :8888
@@ -35,6 +36,10 @@
 # the daemon socket is usable without sudo.
 
 set -euo pipefail
+
+# Windows launchers installed before December 2026 start the updater with this
+# variable pointing at the Windows .claude folder. Go-pilot never writes there.
+unset CLAUDE_CONFIG_DIR
 
 # ---------------------------------------------------------------------------
 # Resolve repo root (so the script works from any CWD) and cd into it.
@@ -77,7 +82,8 @@ fi
 # Known-good tool versions (reproducibility + supply chain). Override via env.
 PI_VERSION="${GOPILOT_PI_VERSION:-0.81.1}"
 HERDR_VERSION="${GOPILOT_HERDR_VERSION:-0.7.3}"
-CLAUDE_VERSION="${GOPILOT_CLAUDE_VERSION:-2.1.215}"
+# Also the minimum: older copies need about four times the memory per session.
+CLAUDE_VERSION="${GOPILOT_CLAUDE_VERSION:-2.1.358}"
 CODEX_VERSION="${GOPILOT_CODEX_VERSION:-0.144.6}"
 
 run_doctor() {
@@ -93,26 +99,37 @@ run_doctor() {
   chk "docker present (Mem0/LiteLLM)"    'have docker'
   chk "pi present (workhorse agents)"    'have pi'
   chk "herdr present (pane orchestration)" 'have herdr'
-  chk "claude present (frontier agent)"    'have claude'
+  chk "Claude Code ${CLAUDE_VERSION} or newer" 'claude_is_current'
   chk "codex present (frontier agent)"     'have codex'
   chk "deploy/.env exists"               '[ -f deploy/.env ]'
-  chk "WORKHORSE_GATEWAY_KEY valid in deploy/.env" 'LC_ALL=C grep -qE "^WORKHORSE_GATEWAY_KEY=sk-[[:graph:]]+$" deploy/.env'
+  chk "optional gateway key is empty or valid" '[ ! -f deploy/.env ] || gateway_key_ok'
   chk "Mem0 URL configured when embedder is enabled" '! grep -qE "^OPENAI_API_KEY=.+" deploy/.env || grep -qE "^MEM0_BASE_URL=.+" deploy/.env'
   chk "deploy/.env permissions 600"      '[ "$(stat -c %a deploy/.env 2>/dev/null || stat -f %Lp deploy/.env)" = "600" ]'
+  chk "installation finished (open Go-pilot again if not)" '[ ! -e "$PENDING" ]'
+  chk "gopilot command installed"        '[ -x "$HOME/.local/bin/gopilot" ]'
   chk "pi-delegate on PATH"              '[ -e "$HOME/.local/bin/pi-delegate" ]'
   chk "Pi ikey provider registered"      'grep -q "\"ikey\"" "$HOME/.pi/agent/models.json"'
   chk "global orchestrate skill"         '[ -f "$HOME/.claude/skills/gopilot-orchestrate/SKILL.md" ]'
   chk "official Herdr skill for Pi"       '[ -f "$HOME/.pi/agent/skills/herdr/SKILL.md" ]'
-  chk "official Herdr skill for Claude"   '[ -f "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/herdr/SKILL.md" ]'
+  chk "official Herdr skill for Claude"   '[ -f "$HOME/.claude/skills/herdr/SKILL.md" ]'
   chk "official Herdr skill for Codex"    '[ -f "${CODEX_HOME:-$HOME/.codex}/skills/herdr/SKILL.md" ]'
+  if [[ -d skills/gopilot-auto ]]; then
+    chk "gopilot-auto skill for Claude"       '[ -f "${AUTO_SKILL_DIRS[0]}/SKILL.md" ]'
+    chk "gopilot-auto skill for Codex and Pi" '[ -f "${AUTO_SKILL_DIRS[1]}/SKILL.md" ]'
+  fi
   chk "Herdr Pi integration installed"    'herdr integration status | grep -qE "^pi: (current|installed)"'
-  chk "Herdr Claude integration installed" 'herdr integration status | grep -qE "^claude: (current|installed)"'
   chk "Herdr Codex integration installed" 'herdr integration status | grep -qE "^codex: (current|installed)"'
   chk "Go-pilot Pi skills registered"     'grep -qF '"'"'.pi/skills'"'"' "$HOME/.pi/agent/settings.json"'
   chk "Pi tool-call repair registered"    'grep -qF '"'"'tool-call-repair.ts'"'"' "$HOME/.pi/agent/settings.json"'
   chk "repo CLAUDE.md present"           '[ -f CLAUDE.md ]'
   chk "unit tests pass"                  'node scripts/run-tests.mjs unit'
   log "Doctor: $okc/$checks checks OK"
+  MEM0_STATUS="not checked here; optional"
+  # Present only once the sessions code is installed; an older checkout has none.
+  if have node && [[ -f src/doctor/cli.mjs ]] && grep -q 'doctor' bin/gopilot.mjs; then
+    log "Sessions, accounts and memory"
+    node bin/gopilot.mjs doctor || add_todo "Look at the points Doctor named above."
+  fi
   final_report
   exit 0
 }
@@ -125,7 +142,87 @@ info() { printf '    %s\n' "$*"; }
 warn() { printf '\033[1;33m    ! %s\033[0m\n' "$*"; }
 die()  { printf '\n\033[1;31mFATAL: %s\033[0m\n' "$*" >&2; exit 1; }
 
-have() { command -v "$1" >/dev/null 2>&1; }
+# Inside WSL the Windows PATH is appended, so an npm-installed Windows `claude`
+# or `codex` would look present. A program on a Windows drive does not count.
+have() {
+  local found
+  found="$(command -v "$1" 2>/dev/null)" || return 1
+  [[ "${OS:-}" == "wsl" && "$found" == /mnt/[a-z]/* ]] && return 1
+  return 0
+}
+
+# Runs a download up to three times: most failures are a short loss of internet.
+export npm_config_fetch_retries="${npm_config_fetch_retries:-0}"
+with_retry() {
+  local try
+  for try in 1 2 3; do
+    "$@" && return 0
+    [[ "$try" == 3 ]] || { info "that did not work; trying again"; sleep "${GOPILOT_RETRY_DELAY:-3}"; }
+  done
+  return 1
+}
+
+# Without a terminal nobody can type a password; a hidden update would hang.
+can_sudo() {
+  [[ "$(id -u)" == "0" ]] || sudo -n true 2>/dev/null || [[ -t 0 && -t 1 ]]
+}
+
+version_at_least() { # $1 installed, $2 wanted; both x.y.z
+  local i
+  local -a got want
+  IFS=. read -r -a got <<<"$1"
+  IFS=. read -r -a want <<<"$2"
+  for i in 0 1 2; do
+    (( 10#${got[i]:-0} > 10#${want[i]:-0} )) && return 0
+    (( 10#${got[i]:-0} < 10#${want[i]:-0} )) && return 1
+  done
+  return 0
+}
+
+claude_version() {
+  { claude --version 2>/dev/null || true; } | sed -nE '1s/^[^0-9]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p'
+}
+
+claude_is_current() {
+  local found
+  have claude || return 1
+  found="$(claude_version)"
+  [[ -n "$found" ]] && version_at_least "$found" "$CLAUDE_VERSION"
+}
+
+herdr_is_current() {
+  have herdr && [[ "$(herdr --version 2>/dev/null | awk '{print $NF}')" == "${HERDR_VERSION#v}" ]]
+}
+
+# Exists from the start of an installation until everything the sessions need is
+# there. While it exists, gopilot-update.sh runs this file again at every start of
+# Go-pilot. It is made here and not in the updater, because the first update of an
+# installation from July is still run by July's updater.
+PENDING="${XDG_STATE_HOME:-$HOME/.local/state}/gopilot/install-pending"
+
+# Names what the sessions cannot do without and what is not there, or nothing.
+missing_essentials() {
+  local missing=()
+  { grep -qF "$COMMAND_MARKER" "$HOME/.local/bin/gopilot" && "$HOME/.local/bin/gopilot" --help; } >/dev/null 2>&1 || missing+=("the gopilot command")
+  claude_is_current || missing+=("Claude Code ${CLAUDE_VERSION} or newer$(! have claude || printf ' (an older one is at %s; update or remove it)' "$(command -v claude)")")
+  herdr_is_current || missing+=("Herdr ${HERDR_VERSION#v}")
+  local IFS=,
+  printf '%s' "${missing[*]-}" | sed 's/,/, /g'
+}
+
+STILL_MISSING=""
+settle_pending() {
+  [[ "$FULL" == "1" ]] || return 0
+  STILL_MISSING="$(missing_essentials)"
+  if [[ -z "$STILL_MISSING" ]]; then rm -f "$PENDING"
+  else warn "Not installed: $STILL_MISSING"; fi
+}
+
+# Empty is fine: the model gateway is optional.
+gateway_key_ok() {
+  ! grep -qE '^WORKHORSE_GATEWAY_KEY=.+' deploy/.env \
+    || LC_ALL=C grep -qE '^WORKHORSE_GATEWAY_KEY=sk-[[:graph:]]+$' deploy/.env
+}
 
 sha256_file() {
   if have sha256sum; then sha256sum "$1" | awk '{print $1}'
@@ -207,6 +304,33 @@ ensure_node() {
   info "installed $(node -v)"
 }
 
+# Docker only serves the optional Mem0 memory, so a problem with it must never
+# stop the installation of the sessions.
+MEM0_STATUS="not-checked"
+docker_not_available() {
+  warn "Docker is not available: $1"
+  info "Go-pilot sessions work without it. Only the optional Mem0 memory needs it."
+  MEM0_STATUS="not started (no Docker; optional)"
+  add_todo "Optional, only for Mem0 memory: get Docker working, then run setup again."
+}
+
+install_docker_linux() {
+  can_sudo || return 1
+  sudo apt-get update || return 1
+  sudo apt-get install -y docker.io docker-compose-v2 || return 1
+  # Start + enable the daemon. Prefer systemd; fall back to the service wrapper
+  # for WSL images without systemd enabled.
+  if have systemctl && systemctl list-unit-files >/dev/null 2>&1; then
+    sudo systemctl enable --now docker || true
+  else
+    sudo service docker start || true
+    add_todo "systemd not detected — start the daemon each session with: sudo service docker start"
+  fi
+  # Let the current user reach the socket without sudo (new shell required).
+  sudo usermod -aG docker "$USER" || true
+  add_todo "You were added to the 'docker' group — open a NEW shell (or 'newgrp docker') for it to take effect."
+}
+
 ensure_docker() {
   log "Docker engine"
   if have docker; then
@@ -216,33 +340,22 @@ ensure_docker() {
 
   case "$OS" in
     macos)
-      have brew || die "Homebrew not found — cannot install Docker. Install brew first, or
-     install Docker Desktop manually: https://www.docker.com/products/docker-desktop/"
-      info "installing Docker Desktop via Homebrew cask…"
-      brew install --cask docker
-      add_todo "Launch Docker Desktop once so the engine starts (Applications > Docker)." ;;
+      if have brew; then
+        info "installing Docker Desktop via Homebrew cask…"
+        brew install --cask docker || true
+        add_todo "Launch Docker Desktop once so the engine starts (Applications > Docker)."
+      fi ;;
     wsl|linux)
       info "installing docker.io + docker-compose-v2 via apt…"
-      sudo apt-get update
-      sudo apt-get install -y docker.io docker-compose-v2
-      # Start + enable the daemon. Prefer systemd; fall back to the service wrapper
-      # for WSL images without systemd enabled.
-      if have systemctl && systemctl list-unit-files >/dev/null 2>&1; then
-        sudo systemctl enable --now docker || true
-      else
-        sudo service docker start || true
-        add_todo "systemd not detected — start the daemon each session with: sudo service docker start"
-      fi
-      # Let the current user reach the socket without sudo (new shell required).
-      sudo usermod -aG docker "$USER" || true
-      add_todo "You were added to the 'docker' group — open a NEW shell (or 'newgrp docker') for it to take effect." ;;
+      install_docker_linux || true ;;
   esac
 
-  have docker || die "Docker install failed — 'docker' still not on PATH."
-  info "installed $(docker --version 2>/dev/null || echo docker)"
+  if have docker; then info "installed $(docker --version 2>/dev/null || echo docker)"
+  else docker_not_available "it could not be installed"; fi
 }
 
 ensure_compose() {
+  have docker || return 0
   log "docker compose plugin"
   if docker compose version >/dev/null 2>&1; then
     info "present ($(docker compose version --short 2>/dev/null || echo 'compose v2')), skipping"
@@ -255,12 +368,13 @@ ensure_compose() {
       add_todo "Ensure Docker Desktop is installed and running (it bundles 'docker compose')." ;;
     wsl|linux)
       info "installing docker-compose-v2 via apt…"
-      sudo apt-get update
-      sudo apt-get install -y docker-compose-v2 ;;
+      if can_sudo; then
+        { sudo apt-get update && sudo apt-get install -y docker-compose-v2; } || true
+      fi ;;
   esac
 
   docker compose version >/dev/null 2>&1 \
-    || warn "docker compose still unavailable — you may need Docker Desktop (mac) or a new shell (WSL)."
+    || docker_not_available "its compose part is missing"
 }
 
 # ===========================================================================
@@ -296,18 +410,24 @@ install_herdr_official() {
 
   version_ref="v${HERDR_VERSION#v}"
   tmp="$(mktemp)"
-  if ! curl -fsSL "https://github.com/ogulcancelik/herdr/releases/download/${version_ref}/${asset}" -o "$tmp"; then
+  if ! with_retry curl -fsSL --connect-timeout 20 "https://github.com/ogulcancelik/herdr/releases/download/${version_ref}/${asset}" -o "$tmp"; then
     rm -f "$tmp"
-    die "Could not download the official Herdr ${version_ref} ${asset} release."
+    warn "Could not download the official Herdr ${version_ref} ${asset} release."
+    return 1
   fi
   actual="$(sha256_file "$tmp" | tr '[:upper:]' '[:lower:]')"
   expected="$(printf '%s' "$expected" | tr '[:upper:]' '[:lower:]')"
   if [[ "$actual" != "$expected" ]]; then
     rm -f "$tmp"
-    die "Herdr checksum mismatch for ${asset}: expected ${expected}, got ${actual}."
+    warn "Herdr checksum mismatch for ${asset}: expected ${expected}, got ${actual}."
+    return 1
   fi
   mkdir -p "$HOME/.local/bin"
-  install -m 0755 "$tmp" "$HOME/.local/bin/herdr"
+  # Beside it, then renamed: a running Herdr cannot be written over.
+  if ! { install -m 0755 "$tmp" "$HOME/.local/bin/herdr.new" && mv -f "$HOME/.local/bin/herdr.new" "$HOME/.local/bin/herdr"; }; then
+    rm -f "$tmp" "$HOME/.local/bin/herdr.new"
+    return 1
+  fi
   rm -f "$tmp"
   export PATH="$HOME/.local/bin:$PATH"
   info "installed official Herdr ${version_ref} (${asset}, SHA-256 verified)"
@@ -332,17 +452,20 @@ ensure_full_rig() {
     info "pi ${PI_VERSION#v} present, skipping"
   else
     info "installing/updating official Pi (pi-coding-agent) @ ${PI_VERSION} (pinned; override GOPILOT_PI_VERSION)…"
-    npm i -g --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSION}"
-    [[ "$(pi --version 2>/dev/null | awk 'NR == 1 { print $NF }')" == "${PI_VERSION#v}" ]] \
-      || die "Pi install did not yield pinned version ${PI_VERSION#v}."
+    with_retry npm i -g --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSION}" || true
+    hash -r
+    if [[ "$(pi --version 2>/dev/null | awk 'NR == 1 { print $NF }')" != "${PI_VERSION#v}" ]]; then
+      warn "Pi ${PI_VERSION#v} could not be installed; Claude sessions work without it."
+      add_todo "Optional: run this again to install Pi."
+    fi
   fi
 
-  if have herdr && [[ "$(herdr --version 2>/dev/null | awk '{print $NF}')" == "${HERDR_VERSION#v}" ]]; then
+  if herdr_is_current; then
     info "herdr ${HERDR_VERSION#v} present, skipping"
   else
     info "installing Herdr ${HERDR_VERSION#v} from the official GitHub release…"
-    install_herdr_official
-    have herdr || die "Herdr installed but is not on PATH."
+    install_herdr_official || warn "Herdr could not be installed."
+    hash -r
   fi
 
   persist_path_entries
@@ -358,20 +481,29 @@ ensure_frontier_clis() {
   npm config set prefix "$npm_prefix"
   export PATH="$HOME/.local/bin:$npm_prefix/bin:$PATH"
 
-  if have claude; then
-    info "claude present ($(claude --version 2>/dev/null | head -1)), skipping"
+  if claude_is_current; then
+    info "claude $(claude_version) present, skipping"
   else
-    info "installing Claude Code for the current user"
-    npm install -g "@anthropic-ai/claude-code@${CLAUDE_VERSION}"
-    have claude || die "Claude Code installed but 'claude' is not on PATH."
+    info "installing Claude Code ${CLAUDE_VERSION} for the current user"
+    with_retry npm install -g "@anthropic-ai/claude-code@${CLAUDE_VERSION}" \
+      || warn "Claude Code could not be downloaded."
+    hash -r
+    if have claude && ! claude_is_current; then
+      warn "Claude Code $(claude_version) is still the one that starts; Go-pilot needs ${CLAUDE_VERSION} or newer."
+      add_todo "Update or remove the older Claude Code at $(command -v claude), then run this again."
+    fi
   fi
 
   if have codex; then
     info "codex present ($(codex --version 2>/dev/null | head -1)), skipping"
   else
     info "installing Codex CLI for the current user"
-    npm install -g "@openai/codex@${CODEX_VERSION}"
-    have codex || die "Codex CLI installed but 'codex' is not on PATH."
+    with_retry npm install -g "@openai/codex@${CODEX_VERSION}" || true
+    hash -r
+    if ! have codex; then
+      warn "Codex CLI could not be installed; Claude sessions work without it."
+      add_todo "Optional: run this again to install Codex CLI."
+    fi
   fi
 
   info "Subscription credentials are not collected by Go-pilot. Run each CLI once to sign in."
@@ -380,7 +512,7 @@ ensure_frontier_clis() {
 
 install_verified_herdr_skill() {
   local lock="deploy/herdr-skill.lock.json" url expected actual tmp destination
-  local claude_config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  local claude_config_dir="$HOME/.claude"
   local codex_config_dir="${CODEX_HOME:-$HOME/.codex}"
   [[ -f "$lock" ]] || die "Missing $lock; cannot verify the official Herdr skill."
   url="$(node -e 'const x=require("./deploy/herdr-skill.lock.json"); process.stdout.write(x.url)' 2>/dev/null)"
@@ -390,14 +522,18 @@ install_verified_herdr_skill() {
   [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || die "Herdr skill lock has an invalid SHA-256."
 
   tmp="$(mktemp)"
-  if ! curl -fsSL "$url" -o "$tmp"; then
+  if ! with_retry curl -fsSL --connect-timeout 20 "$url" -o "$tmp"; then
     rm -f "$tmp"
-    die "Could not download the locked official Herdr skill."
+    warn "The Herdr skill could not be downloaded; sessions work without it."
+    add_todo "Optional: run this again to add the Herdr skill."
+    return 0
   fi
   actual="$(sha256_file "$tmp")"
   if [[ "$actual" != "$expected" ]]; then
     rm -f "$tmp"
-    die "Official Herdr skill checksum mismatch: expected ${expected}, got ${actual}."
+    warn "Official Herdr skill checksum mismatch, not installed: expected ${expected}, got ${actual}."
+    add_todo "Optional: run this again to add the Herdr skill."
+    return 0
   fi
 
   for destination in \
@@ -414,21 +550,21 @@ install_verified_herdr_skill() {
 ensure_agent_integrations() {
   [[ "$FULL" == "1" ]] || return 0
   log "Official Herdr integrations + agent command skills"
-  have herdr || die "Herdr is required before its agent integrations can be installed."
   have node || die "Node is required to merge Pi resources safely."
 
   # Herdr intentionally refuses to guess Pi's global resource root when the
   # extension directory has never existed. Seed only the standard directories;
   # the official integration command owns the files it places inside them.
   mkdir -p "$HOME/.pi/agent/extensions" \
-    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "${CODEX_HOME:-$HOME/.codex}"
+    "$HOME/.claude" "${CODEX_HOME:-$HOME/.codex}"
 
+  # No Claude integration: Go-pilot sessions hide HERDR_ENV, so its hook would do
+  # nothing except change the user's Claude settings.
   local integration
-  for integration in pi claude codex; do
+  for integration in pi codex; do
+    have herdr || break
     if herdr integration install "$integration" >/dev/null; then
       info "installed Herdr ${integration} integration"
-    elif [[ "$ONE_CLICK" == "1" ]]; then
-      die "Herdr could not install its ${integration} integration."
     else
       warn "Herdr could not install its ${integration} integration."
       add_todo "Run: herdr integration install ${integration}"
@@ -436,8 +572,28 @@ ensure_agent_integrations() {
   done
 
   install_verified_herdr_skill
-  node scripts/install-pi-resources.mjs "$HOME/.pi/agent/settings.json" "$PWD"
-  info "registered Go-pilot's Pi skills and tool-call repair extension globally"
+  if node scripts/install-pi-resources.mjs "$HOME/.pi/agent/settings.json" "$PWD"; then
+    info "registered Go-pilot's Pi skills and tool-call repair extension globally"
+  else
+    warn "Pi's settings could not be changed; Claude sessions work without it."
+    add_todo "Optional: look at ~/.pi/agent/settings.json, then run this again."
+  fi
+}
+
+# Go-pilot's own workflow skill, for Claude Code and for Codex and Pi (which both
+# read ~/.agents/skills). Replaces our files only; anything else there stays.
+AUTO_SKILL_DIRS=("$HOME/.claude/skills/gopilot-auto" "$HOME/.agents/skills/gopilot-auto")
+install_auto_skill() {
+  [[ "$FULL" == "1" && -d skills/gopilot-auto ]] || return 0
+  local destination file
+  for destination in "${AUTO_SKILL_DIRS[@]}"; do
+    while IFS= read -r -d '' file; do
+      file="${file#skills/gopilot-auto/}"
+      mkdir -p "$(dirname "$destination/$file")"
+      install -m 0644 "skills/gopilot-auto/$file" "$destination/$file"
+    done < <(find skills/gopilot-auto -type f -print0)
+  done
+  info "installed the gopilot-auto skill for Claude, Codex, and Pi"
 }
 
 # Make ~/.local/bin and the npm global bin dir survive into FUTURE shells: the
@@ -632,8 +788,7 @@ ensure_env() {
     [[ -f deploy/.env.example ]] || die "deploy/.env.example is missing — cannot template deploy/.env."
     cp deploy/.env.example deploy/.env
     chmod 600 deploy/.env
-    info "created deploy/.env (chmod 600) — fill OPENAI_API_KEY (embedder key for Mem0 search)."
-    add_todo "Fill OPENAI_API_KEY in deploy/.env (Mem0 embedder key)."
+    info "created deploy/.env (chmod 600). Every key in it is optional."
   else
     # Add keys introduced by newer releases without overwriting user values.
     # This is the upgrade path for already-installed Go-pilot checkouts.
@@ -698,8 +853,105 @@ ensure_orchestrator() {
       > "$HOME/.claude/skills/gopilot-orchestrate/SKILL.md"
     info "installed global skill -> ~/.claude/skills/gopilot-orchestrate/SKILL.md"
   fi
-  add_todo "Optional: paste deploy/global-claude-md-snippet.md into ~/.claude/CLAUDE.md for auto-orchestration in every repo (in-repo it works without this)."
-  add_todo "Fill WORKHORSE_GATEWAY_KEY in deploy/.env — the one key the workhorse plane needs."
+  if ! grep -qE '^WORKHORSE_GATEWAY_KEY=.+' deploy/.env; then
+    info "no model gateway key: DeepSeek and Kimi stay off, Claude Code sessions work without it"
+  fi
+}
+
+# A two-line script instead of a symlink: Node compares the started path with the
+# real one, and the file in the repository is not marked executable.
+COMMAND_MARKER="# Go-pilot command, written by install.sh"
+install_gopilot_command() {
+  local target="$HOME/.local/bin/gopilot" marker="$COMMAND_MARKER" quoted
+  if [[ -e "$target" || -L "$target" ]] && ! grep -qF "$marker" "$target" 2>/dev/null; then
+    if [[ "$(readlink "$target" 2>/dev/null || true)" != */bin/gopilot.mjs ]]; then
+      warn "$target exists and is not Go-pilot's; leaving it as it is."
+      add_todo "Rename $target and run this again: Go-pilot needs that name."
+      return 0
+    fi
+    rm -f "$target"
+  fi
+  quoted="$(printf '%s' "$PWD/bin/gopilot.mjs" | sed "s/'/'\\\\''/g")"
+  mkdir -p "$HOME/.local/bin"
+  printf '#!/bin/sh\n%s\nexec node '"'%s'"' "$@"\n' "$marker" "$quoted" > "$target.new.$$"
+  chmod 755 "$target.new.$$"
+  # Rename: a running session may be starting this file right now.
+  mv -f "$target.new.$$" "$target"
+  info "installed the gopilot command -> $target"
+}
+
+# ===========================================================================
+# SECTION 3b — Git settings from Windows (WSL only, only what is missing).
+# ===========================================================================
+
+find_windows_git() {
+  local candidate
+  candidate="$(command -v git.exe 2>/dev/null || true)"
+  [[ -n "$candidate" ]] || candidate="/mnt/c/Program Files/Git/cmd/git.exe"
+  if [[ -f "$candidate" ]]; then printf '%s' "$candidate"; fi
+}
+
+windows_git_value() { # $1 git.exe, $2 key; prints nothing when unset
+  # Started from its own folder, so no repository's settings can answer.
+  (cd "$(dirname "$1")" && timeout 20 "$1" config --get "$2" </dev/null 2>/dev/null) \
+    | tr -d '\r' | head -n 1 || true
+}
+
+find_credential_manager() { # $1 git.exe
+  local folder candidate
+  for folder in "$(dirname "$1")/.." "$(dirname "$1")/../.."; do
+    for candidate in "$folder"/{ucrt64,clangarm64,mingw64}/bin/git-credential-manager.exe; do
+      if [[ -f "$candidate" ]]; then
+        printf '%s/%s' "$(cd "$(dirname "$candidate")" && pwd -P)" "${candidate##*/}"
+        return 0
+      fi
+    done
+  done
+}
+
+ensure_windows_git_settings() {
+  [[ "$OS" == "wsl" ]] || return 0
+  log "Git settings for projects on the Windows drive"
+  local git_exe key value
+  local inc="$HOME/.config/gopilot/git-windows.inc" include_key='includeIf.gitdir:/mnt/.path'
+  git_exe="$(find_windows_git)"
+  [[ -n "$git_exe" ]] || { info "Git for Windows was not found; nothing to copy."; return 0; }
+
+  # Values are personal: say what was done, never what was copied.
+  for key in user.name user.email; do
+    if git config --global --get "$key" >/dev/null 2>&1; then
+      info "$key is already set, leaving it"
+      continue
+    fi
+    value="$(windows_git_value "$git_exe" "$key")"
+    [[ -n "$value" ]] || { info "$key is not set in Windows either"; continue; }
+    if git config --global "$key" "$value" 2>/dev/null; then info "copied $key from Windows"
+    else warn "could not store $key"; fi
+  done
+
+  if [[ -e "$inc" ]]; then
+    info "Windows folder settings exist, leaving them"
+  else
+    mkdir -p "$(dirname "$inc")"
+    : > "$inc"
+    value="$(windows_git_value "$git_exe" core.autocrlf)"
+    if [[ -n "$value" ]] && ! git config --global --get core.autocrlf >/dev/null 2>&1; then
+      git config --file "$inc" core.autocrlf "$value"
+    fi
+    value="$(find_credential_manager "$git_exe")"
+    if [[ -n "$value" ]] && ! git config --global --get credential.helper >/dev/null 2>&1; then
+      # Git hands this value to sh, so every unusual character in the path needs a backslash.
+      git config --file "$inc" credential.helper "$(printf '%s' "$value" | sed 's|[^[:alnum:]/._-]|\\&|g')"
+    fi
+  fi
+  if ! git config --global --get-all "$include_key" >/dev/null 2>&1; then
+    # shellcheck disable=SC2088
+    if git config --global "$include_key" '~/.config/gopilot/git-windows.inc' 2>/dev/null; then
+      info "projects under /mnt/ now use the Windows line-ending and sign-in settings"
+    else
+      warn "could not add the settings for folders under /mnt/"
+    fi
+  fi
 }
 
 # ===========================================================================
@@ -708,7 +960,7 @@ ensure_orchestrator() {
 
 ensure_mem0_src() {
   log "Mem0 build context: $MEM0_SRC"
-  if [[ "$ONE_CLICK" == "1" ]] && ! grep -qE '^OPENAI_API_KEY=.+$' deploy/.env; then
+  if ! grep -qE '^OPENAI_API_KEY=.+$' deploy/.env; then
     info "optional Mem0 is disabled; skipping its source download"
     return 0
   fi
@@ -716,13 +968,17 @@ ensure_mem0_src() {
     info "$MEM0_SRC/server present, skipping clone"
     return 0
   fi
-  have git || die "git not found — needed to fetch the Mem0 build context."
   info "sparse-cloning mem0 server (blobless, depth 1)…"
-  git clone --filter=blob:none --no-checkout --depth 1 \
-    https://github.com/mem0ai/mem0.git "$MEM0_SRC"
-  ( cd "$MEM0_SRC" && git sparse-checkout set server && git checkout )
-  [[ -d "$MEM0_SRC/server" ]] || die "sparse checkout did not produce $MEM0_SRC/server."
-  info "fetched $MEM0_SRC/server"
+  if git clone --filter=blob:none --no-checkout --depth 1 \
+      https://github.com/mem0ai/mem0.git "$MEM0_SRC" \
+    && ( cd "$MEM0_SRC" && git sparse-checkout set server && git checkout ) \
+    && [[ -d "$MEM0_SRC/server" ]]; then
+    info "fetched $MEM0_SRC/server"
+  else
+    warn "the Mem0 source could not be downloaded; Mem0 stays off, sessions work without it"
+    MEM0_STATUS="not started (download failed; optional)"
+    add_todo "Optional: run setup again to add Mem0 memory."
+  fi
 }
 
 # ===========================================================================
@@ -736,8 +992,10 @@ bring_up_services() {
     info "OPENAI_API_KEY is blank; optional Mem0 memory remains disabled."
     return 0
   fi
+  [[ "$MEM0_STATUS" == "not-checked" ]] || return 0
   if ! docker compose version >/dev/null 2>&1; then
     warn "docker compose unavailable in this shell — skipping service bring-up."
+    MEM0_STATUS="not started (no Docker; optional)"
     add_todo "Re-run ./install.sh in a shell where 'docker compose' works to start Mem0."
     return 0
   fi
@@ -752,6 +1010,7 @@ bring_up_services() {
       compose=(sudo docker compose)
     else
       warn "docker socket not reachable and sudo needs a password — skipping service bring-up."
+      MEM0_STATUS="not started (Docker not running; optional)"
       add_todo "Open a NEW shell (docker group takes effect) and run: docker compose -f $COMPOSE_FILE up -d"
       return 0
     fi
@@ -759,7 +1018,11 @@ bring_up_services() {
   # --build also upgrades an existing installation to the checked-in Dockerfile;
   # Compose recreates containers when bindings/config changed and preserves the
   # named Postgres/history volumes.
-  "${compose[@]}" -f "$COMPOSE_FILE" up -d --build --remove-orphans
+  if ! "${compose[@]}" -f "$COMPOSE_FILE" up -d --build --remove-orphans; then
+    warn "Mem0 did not start; sessions work without it"
+    MEM0_STATUS="not started (optional)"
+    add_todo "Optional: Mem0 did not start — see: docker compose -f $COMPOSE_FILE logs"
+  fi
 }
 
 # ===========================================================================
@@ -768,25 +1031,33 @@ bring_up_services() {
 
 TEST_RESULT="skipped"
 run_smoke_tests() {
-  log "Smoke test: node --test"
+  log "Smoke test: unit tests"
   if ! have node; then
     warn "node absent — skipping tests."
     return 0
   fi
-  if node --test >/dev/null 2>&1; then
+  # Not a bare `node --test`: that also starts the live tests, which open real
+  # Herdr sessions and Mem0 on the user's machine.
+  local report="$HOME/.local/state/gopilot/setup-tests.log"
+  mkdir -p "$(dirname "$report")"
+  if node scripts/run-tests.mjs unit >"$report" 2>&1; then
     TEST_RESULT="passed"
-    info "node --test passed"
+    info "unit tests passed"
   else
     TEST_RESULT="FAILED"
-    warn "node --test reported failures — run 'node --test' directly to see details."
-    [[ "$ONE_CLICK" == "1" ]] && die "Repository smoke tests failed; setup is not ready."
+    warn "Go-pilot's own tests failed:"
+    grep -E '^(✖|not ok) ' "$report" | sort -u | head -n 10 || true
+    info "everything they printed is in $report"
+    if [[ "$ONE_CLICK" == "1" ]]; then
+      die "Go-pilot's own tests failed on this computer. Close other programs and run setup again."
+    fi
+    add_todo "Go-pilot's own tests failed here; see $report"
   fi
 }
 
-MEM0_STATUS="not-checked"
 wait_for_mem0() {
+  [[ "$MEM0_STATUS" == "not-checked" ]] || return 0
   log "Waiting for Mem0 at ${MEM0_URL}/docs (up to ~120s)"
-  [[ "$MEM0_STATUS" == disabled* ]] && return 0
   if ! have curl; then
     warn "curl not found — cannot poll Mem0. Skipping health check."
     MEM0_STATUS="unknown (no curl)"
@@ -817,31 +1088,19 @@ validate_one_click() {
   [[ "$ONE_CLICK" == "1" ]] || return 0
   log "Final one-click acceptance gate"
   local failed=0 item
-  for item in node git pi herdr claude codex; do
+  for item in node git; do
     if have "$item"; then info "OK   $item"
     else warn "MISS $item"; failed=1; fi
   done
-  [[ -f deploy/.env ]] || { warn "MISS deploy/.env"; failed=1; }
-  LC_ALL=C grep -qE '^WORKHORSE_GATEWAY_KEY=sk-[[:graph:]]+$' deploy/.env \
-    || { warn "MISS/INVALID WORKHORSE_GATEWAY_KEY"; failed=1; }
-  for item in \
-    "$HOME/.pi/agent/skills/herdr/SKILL.md" \
-    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/herdr/SKILL.md" \
-    "${CODEX_HOME:-$HOME/.codex}/skills/herdr/SKILL.md"; do
-    [[ -f "$item" ]] || { warn "MISS $item"; failed=1; }
+  # Sessions work without these; what is missing is in the TODO list.
+  for item in pi codex; do
+    if have "$item"; then info "OK   $item"; else info "not installed: $item (optional)"; fi
   done
-  herdr integration status | grep -qE '^pi: (current|installed)' \
-    || { warn "MISS Herdr Pi integration"; failed=1; }
-  herdr integration status | grep -qE '^claude: (current|installed)' \
-    || { warn "MISS Herdr Claude integration"; failed=1; }
-  herdr integration status | grep -qE '^codex: (current|installed)' \
-    || { warn "MISS Herdr Codex integration"; failed=1; }
-  grep -qF '.pi/skills' "$HOME/.pi/agent/settings.json" \
-    || { warn "MISS Go-pilot Pi skills registration"; failed=1; }
-  grep -qF 'tool-call-repair.ts' "$HOME/.pi/agent/settings.json" \
-    || { warn "MISS Pi tool-call repair registration"; failed=1; }
+  [[ -f deploy/.env ]] || { warn "MISS deploy/.env"; failed=1; }
+  [[ -z "$STILL_MISSING" ]] || failed=1
+  gateway_key_ok || { warn "INVALID WORKHORSE_GATEWAY_KEY (leave it empty or fix it in deploy/.env)"; failed=1; }
   [[ "$TEST_RESULT" == "passed" ]] || { warn "FAIL repository tests"; failed=1; }
-  [[ "$failed" == "0" ]] || die "Required acceptance checks failed. Fix the items above and re-run setup."
+  [[ "$failed" == "0" ]] || die "${STILL_MISSING:-A required part} is missing. Check the internet connection, then open Go-pilot again, or setup if Go-pilot is not there yet."
   info "All required local components are ready. Account sign-in is the only remaining interactive step."
 }
 
@@ -852,14 +1111,18 @@ final_report() {
   compose_v="$(docker compose version --short 2>/dev/null || echo 'absent')"
 
   printf '\n\033[1;32m========================================\033[0m\n'
-  printf '\033[1;32m ✅ Go-pilot ready\033[0m\n'
+  if [[ -n "$STILL_MISSING" || ( "$DOCTOR" == "1" && ${#TODOS[@]} -gt 0 ) ]]; then
+    printf '\033[1;33m Go-pilot needs attention: see TODO below\033[0m\n'
+  else
+    printf '\033[1;32m ✅ Go-pilot ready\033[0m\n'
+  fi
   printf '\033[1;32m========================================\033[0m\n'
   printf '  OS              : %s\n' "$OS"
   printf '  Node            : %s\n' "$node_v"
   printf '  Docker          : %s\n' "$docker_v"
   printf '  docker compose  : %s\n' "$compose_v"
   printf '  Mem0 URL        : %s  (%s)\n' "$MEM0_URL" "$MEM0_STATUS"
-  printf '  node --test     : %s\n' "$TEST_RESULT"
+  printf '  Unit tests      : %s\n' "$TEST_RESULT"
   printf '  Full rig (--full): %s\n' "$([[ "$FULL" == "1" ]] && echo enabled || echo skipped)"
   printf '  Doc-toolkit (--tools): %s\n' "$([[ "$TOOLS" == "1" ]] && echo enabled || echo skipped)"
 
@@ -881,17 +1144,29 @@ main() {
   log "Go-pilot installer — detected OS: $OS"
   [[ "$DOCTOR" = "1" ]] && run_doctor
 
+  if [[ "$FULL" == "1" ]]; then
+    mkdir -p "$(dirname "$PENDING")"
+    : > "$PENDING"
+  fi
+  # Before anything that needs the internet: every session calls this command.
+  install_gopilot_command
+
   ensure_node
-  ensure_docker
-  ensure_compose
   ensure_full_rig
   ensure_frontier_clis
   ensure_agent_integrations
+  install_auto_skill
   ensure_tools
   ensure_herdr_config
 
   ensure_env
   ensure_orchestrator
+  ensure_windows_git_settings
+  settle_pending
+
+  # Only for the optional Mem0 memory.
+  ensure_docker
+  ensure_compose
   ensure_mem0_src
   bring_up_services
 
@@ -900,6 +1175,8 @@ main() {
   validate_one_click
 
   final_report
+  [[ -z "$STILL_MISSING" ]] \
+    || die "The installation is not finished: $STILL_MISSING is missing. Check the internet connection and open Go-pilot again; it goes on where it stopped."
 }
 
 # Run main only when executed directly — sourcing (for tests) defines the

@@ -220,3 +220,57 @@ the gate can only ever revert them, which is the active default. Also blocked by
 degraded live Pi-usage recovery (no paired token counts). Status doc:
 docs/multi-agent-signoff-status.md. Re-open only if a genuinely token-reducing
 multi-agent mode is added.
+
+## D40 - Claude Code sessions are the main use; Pi is one key away (2026-12-29, user decision)
+Built on the existing WSL, Docker and Herdr setup. No queue: 5 to 8 sessions on different projects run at once.
+Herdr stays at 0.7.3: newer versions do not improve crash recovery here.
+
+## D41 - Two memory limits, not one (2026-12-29, measured)
+Each session has its own limit, and everything Go-pilot starts, the Herdr server included, shares `gopilot.slice`
+with a ceiling. With per-session limits only, six 1.5 GB programs at once left Linux without an answer for about
+50 s in real WSL; with the ceiling added, 63 of 63 answers arrived within 0.7 s.
+
+## D42 - Go-pilot owns session records and resuming (2026-12-29)
+One small file per session. Herdr's own agent resume is not used: after a crash it left dead panes or started the
+wrong account. Reopening a conversation is automatic; continuing it needs the user.
+
+## D43 - One Claude folder per account; Go-pilot never handles a token (2026-12-29)
+The one-year login (`claude setup-token`) is the normal way. The user puts the token into Claude's own settings
+file. Cost: no claude.ai connectors with that login. No automatic switching at a usage limit.
+
+## D44 - Asking first uses rules and a hook (2026-12-29, measured)
+Permission rules miss `bash -c '...'` and `git -C dir push`; the hook catches them, and the rules still work if the
+hook cannot run. It is a seat belt, not a wall.
+
+## D45 - Heavy simulations live in their own workflow, `E2E` (2026-12-29)
+The updater waits for a green `CI` run on main. A lost hosted runner must not block updates, so the memory and WSL
+simulations run separately. A merge needs both green.
+
+## D46 - The workflow ships as the skill `gopilot-auto` (2026-12-29, user decision)
+A program (`auto.mjs`) keeps the steps, so the loop does not depend on the model's memory. Claude Code is sent back
+by a Stop hook, at most 3 times without progress. Codex and Pi have no such hook here; `drive` restarts them from
+outside. The program checks that proof exists and belongs to exactly the current code; it cannot judge its quality.
+
+## D47 - Only Claude's own end event or `gopilot close` closes a session (2026-12-29, measured)
+An exit code of 0 used to count as "closed by the user". A clean shutdown of Windows can give the same code, and the
+session would not have come back. Six ways of stopping real idle sessions from outside all give the reason "other".
+
+## D48 - "At least one" program is stopped at the ceiling, not "exactly one" (2026-12-29, measured)
+With two programs over the shared ceiling the kernel sometimes stops both, because the memory of the first is not back
+yet: 5 of 24 tries in WSL2, 16 of 24 on a GitHub runner. No setting was found that prevents it. The texts say so.
+
+## D49 - The safety check asks alone, without extra permission rules (2026-12-29, measured; changes D44)
+With a matching rule Claude shows "Rule Bash(gh pr merge *) says to ask" instead of the plain sentence. If the check is
+missing or crashes, the hook command itself asks; if it hangs, Claude blocks the command after 20 seconds.
+
+## D50 - A session remembers who asked, not only that someone asked (2026-12-29, measured)
+Helpers keep working while Claude waits for an answer. Before, their next command turned "needs you" into "working" and
+hid the question: 7 of 11 cases with the real program were wrong, none after the change.
+
+## D51 - The account's address may appear in Claude's own conversation files (2026-12-29, measured)
+A plain `claude` without Go-pilot writes it there too. A login token may appear nowhere outside its account's settings.
+
+## D52 - Answer times while six builds fill the ceiling: 95 of 100 within 1.5 s, none over 4 s (2026-12-29, measured)
+The first rule was "every answer within 2 s". Three runs on real WSL2 gave 240 answers: typical 0.22 s, 95 of 100 within
+1 s, and one of 2.4 s at the moment the kernel stopped builds. One late answer in an overload harms nobody; a slower
+typical answer would, and the old rule did not see that.

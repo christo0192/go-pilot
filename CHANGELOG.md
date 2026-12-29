@@ -4,6 +4,39 @@
 
 Hardening + empirical validation on top of the tagged release.
 
+### Several Claude Code sessions, side by side
+- The app opens a **Home** screen with all your Claude Code sessions. Each runs in its own project and is a
+  visible pane; five to eight work at the same time and none waits for another.
+- After a crash or restart every open session comes back in its project and account with its conversation.
+  Nothing is sent until you type. The answer being written at that moment is lost.
+- Each session has a memory limit and all of them together have a ceiling, so one runaway program is
+  stopped alone.
+- Several accounts at the same time, each with its own login. A login lasts one year; it has no
+  claude.ai connectors and no Remote Control (`--normal` has them, for about 30 days).
+- Claude asks before deletion, production changes and messages to people. This is a seat belt, not a wall.
+- New skill `gopilot-auto`: one task from request to report, step by step, in Claude Code, Codex and Pi. It keeps
+  its own list of steps, does not accept a step without proof, and asks before it merges or publishes.
+- New command `gopilot` on the PATH: `new`, `open`, `close`, `list`, `restore`, `move`, `account`, `import`,
+  `doctor`.
+
+### Install and update
+- The model gateway key is optional; press Enter to skip it. Docker and Mem0 are optional as well: a problem
+  with them no longer stops setup.
+- Setup first checks free disk space (12 GB) and Windows memory, and says in one sentence what to do. Every
+  other way it can stop names the next step too.
+- Claude Code is upgraded to at least 2.1.358, which needs about a quarter of the memory of the old version.
+  A newer one is kept. A Claude Code installed in Windows is no longer mistaken for one in Linux.
+- Go-pilot no longer writes to the Windows `.claude` folder, not even when an older launcher starts the
+  update. Herdr's Claude integration is not installed any more.
+- Inside WSL, a missing git name and email come from Git for Windows. Its line-ending setting and credential
+  manager are used only for folders under `/mnt/`. Existing settings are never changed.
+- An update or setup that was cut off, for example without internet, is finished the next time Go-pilot opens.
+  Go-pilot itself opens in the meantime, and Home says that something is missing. Codex and Pi no longer stop setup.
+- **Rollback** stays rolled back: it pauses automatic updates until you choose **Update Go-pilot**.
+- Updates are tested on disk instead of in `/tmp`, which is memory on current Ubuntu, and the unit tests run
+  in a throwaway home folder.
+- Fixed: setup stopped on a new Windows account, and when `setup-windows.ps1` was started directly.
+
 ### Desktop application, continuity, and voice
 - Added a per-user Windows application shell with a Go-pilot icon, Start menu/Desktop shortcuts,
   Installed Apps entry, doctor/update/rollback/uninstall actions, and a named headless Herdr server.

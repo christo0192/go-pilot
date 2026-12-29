@@ -1,6 +1,6 @@
 ---
 name: phase-0-align
-description: Phase-0 conversational alignment gate. Use FIRST, before any planning or building, to force a short user<->orchestrator alignment exchange (goal, constraints, success criteria, scope boundaries) and RECORD it. Blocks plan generation until alignment is captured. Trigger when a task is ambiguous, when the user says "let's build X" without agreed scope, or before /skill:plan or /skill:auto.
+description: Phase-0 conversational alignment gate. Use FIRST, before any planning or building, to force a short user<->orchestrator alignment exchange (goal, constraints, success criteria, scope boundaries) and RECORD it. Blocks plan generation until alignment is captured. Trigger when a task is ambiguous, when the user says "let's build X" without agreed scope, or before /skill:plan.
 ---
 
 # Phase-0 Alignment Gate
@@ -66,4 +66,4 @@ deterministic: planning is blocked until a recorded alignment artifact exists.
 
 ## Chains to
 
-`/skill:plan` (blocked until this artifact exists) → `/skill:execute` → `/skill:auto`.
+`/skill:plan` (blocked until this artifact exists) → `/skill:execute`.
