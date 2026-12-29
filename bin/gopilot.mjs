@@ -1,5 +1,9 @@
 #!/usr/bin/env node
-// gopilot — the supported entrypoint into the run coordinator (PLAN Step 8.1).
+// gopilot — the command of Go-pilot: Claude sessions first, then the run
+// coordinator (PLAN Step 8.1).
+//
+// The session commands and Claude's hooks are handled before anything else is
+// loaded: a hook runs on every message, and must work when another part is broken.
 //
 //   gopilot run [--profile <p>] [--dry-run] [--category <c>] [--json] "<task prompt>"
 //
@@ -10,13 +14,8 @@
 // (workhorse / frontier — Step 8.8); until that lands, the CLI refuses a live
 // run and points the user at --dry-run.
 
-import { runTask } from "../src/coordinator/run.mjs";
-import { validateConfig } from "../src/config/governance.mjs";
-import { createProcessDispatcher } from "../src/dispatch/dispatch.mjs";
-import { selectProfile, parseEnvFile } from "../src/config/profile.mjs";
-import { classifyRisk } from "../src/router/risk.mjs";
-import { createTier2Adapter } from "../src/memory/tier2.mjs";
-import { readFileSync } from "node:fs";
+import { parseEnvFile } from "../src/config/profile.mjs";
+import { readFileSync, realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -107,9 +106,21 @@ export function parseArgs(argv) {
   return opts;
 }
 
-const USAGE = `gopilot — governed run coordinator
+const USAGE = `gopilot — your Claude Code sessions, side by side
 
-Usage:
+Sessions:
+  gopilot home                     the overview screen
+  gopilot new <folder>             start a session (--name <name>, --account <account>)
+  gopilot open <name>              go to a session, or open it again (--folder <path> if the project moved)
+  gopilot close <name>             stop a session; its conversation is kept
+  gopilot list                     all sessions and what they do (--json)
+  gopilot restore                  bring back every session that was open (--json)
+  gopilot move <name> <account>    go on with another account, same conversation
+  gopilot account add|list|remove|signin|default
+  gopilot import                   copy your skills and instructions from Windows
+  gopilot doctor                   check that everything works (--json)
+
+Run coordinator:
   gopilot run [options] "<task prompt>"
   gopilot config doctor            validate router.json + models.json (fail-closed)
 
@@ -152,9 +163,49 @@ function renderPlan(res) {
   return lines.join("\n");
 }
 
+const SESSION_COMMANDS = new Set(["new", "open", "close", "list", "restore", "move"]);
+const PARTS = { account: "accountsCli", import: "import", doctor: "doctor", _guard: "guard" };
+
+// Runs a session command or a hook. Returns its exit code, or undefined when the
+// command belongs to the run coordinator below.
+async function sessionCommand([command, ...rest]) {
+  if (command === "_event") return (await import("../src/sessions/events.mjs")).main(rest);
+  if (SESSION_COMMANDS.has(command)) return (await import("../src/sessions/cli.mjs")).main([command, ...rest]);
+  if (command === "home") return (await import("../src/home/home.mjs")).main(rest);
+  if (command === "_plan") return (await import("../src/sessions/plan.mjs")).planMain(rest);
+  if (command === "_ended") return (await import("../src/sessions/plan.mjs")).endedMain(rest);
+  const { loadPart } = await import("../src/sessions/parts.mjs");
+  if (command === "_scope") {
+    // Prints the start of a command line, or nothing when there are no limits.
+    const limits = await loadPart("limits");
+    if (!limits) return 0;
+    // Programs left behind by a killed server keep its unit, and its name, in use.
+    if (rest[0] === "herdr") await limits.stopScope("herdr");
+    process.stdout.write((await limits.scopeArgs(rest[0])).map((word) => `${word}\0`).join(""));
+    return 0;
+  }
+  if (Object.hasOwn(PARTS, command)) {
+    const part = await loadPart(PARTS[command]);
+    if (part) return (await part.main(rest)) ?? 0;
+    process.stderr.write(`gopilot ${command}: not available. Run the Go-pilot setup again.\n`);
+    return 1;
+  }
+  return undefined;
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   const command = argv[0];
+  if (command !== undefined) {
+    let code;
+    try { code = await sessionCommand(argv); }
+    catch (err) {
+      // Never 2 for a hook: Claude would then refuse the owner's message.
+      if (command !== "_event") process.stderr.write(`gopilot ${command}: ${err.message}\n`);
+      code = command === "_event" ? 0 : 1;
+    }
+    if (code !== undefined) { process.exitCode = code; return; }
+  }
   let opts;
   try { opts = parseArgs(argv.slice(1)); }
   catch (err) { process.stderr.write(`gopilot: ${err.message}\n`); process.exitCode = 1; return; }
@@ -164,6 +215,11 @@ async function main() {
     process.exitCode = command ? 0 : 1;
     return;
   }
+
+  const [{ runTask }, { validateConfig }, { createProcessDispatcher }, { selectProfile }, { classifyRisk }, { createTier2Adapter }] = await Promise.all([
+    import("../src/coordinator/run.mjs"), import("../src/config/governance.mjs"), import("../src/dispatch/dispatch.mjs"),
+    import("../src/config/profile.mjs"), import("../src/router/risk.mjs"), import("../src/memory/tier2.mjs"),
+  ]);
 
   if (command === "config") {
     const sub = opts._[0];
@@ -187,8 +243,9 @@ async function main() {
   }
 
   if (command !== "run") {
-    process.stderr.write(`gopilot: unknown command "${command}".\n\n${USAGE}\n`);
-    process.exitCode = 1;
+    process.stderr.write(`gopilot: there is no command "${command}". To see them all, run: gopilot help\n`);
+    // A hook of a later version, after a rollback: 2 would block the owner's message.
+    process.exitCode = command.startsWith("_") ? 1 : 2;
     return;
   }
 
@@ -258,6 +315,11 @@ async function main() {
   process.exitCode = 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// The installed command is a link to this file, so compare the real paths.
+function startedDirectly() {
+  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; }
+}
+
+if (startedDirectly()) {
   main();
 }
