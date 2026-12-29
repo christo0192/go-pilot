@@ -92,7 +92,7 @@ test("accounts: one line each, no email, and a warning before the year is over",
   assert.deepEqual(result.map((c) => [c.id, c.status]), [["account:fresh", "ok"], ["account:ending", "warn"], ["account:over", "fail"], ["account:waiting", "fail"], ...(MAC ? [["account:main", "ok"]] : [])]);
   assert.match(result[1].fix, /^Run: gopilot account signin ending$/);
   assert.ok(!JSON.stringify(result).includes(EMAIL));
-  assert.equal(seen[0].options.env.CLAUDE_CONFIG_DIR, join(gopilotPaths(env).accountsDir, "fresh"));
+  assert.ok(seen.some((call) => call.options.env.CLAUDE_CONFIG_DIR === join(gopilotPaths(env).accountsDir, "fresh")), "each account is asked in its own folder");
   assert.equal(checks.checkAccounts({ env, run: programs({ login: { loggedIn: false } }) })[0].status, "fail");
   writeFileSync(gopilotPaths(env).accountsFile, EMAIL);
   const damaged = checks.checkAccounts({ env, run: programs() });

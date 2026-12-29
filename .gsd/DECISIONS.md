@@ -269,3 +269,8 @@ hid the question: 7 of 11 cases with the real program were wrong, none after the
 
 ## D51 - The account's address may appear in Claude's own conversation files (2026-12-29, measured)
 A plain `claude` without Go-pilot writes it there too. A login token may appear nowhere outside its account's settings.
+
+## D52 - Answer times while six builds fill the ceiling: 95 of 100 within 1.5 s, none over 4 s (2026-12-29, measured)
+The first rule was "every answer within 2 s". Three runs on real WSL2 gave 240 answers: typical 0.22 s, 95 of 100 within
+1 s, and one of 2.4 s at the moment the kernel stopped builds. One late answer in an overload harms nobody; a slower
+typical answer would, and the old rule did not see that.
