@@ -75,6 +75,8 @@ const STEPS = {
   p1: manyAtOnce, p1b: sixBuilds, p2: oneBigProgram, p2b: runawayPane, kills: judgeKills,
   p3a: breakOff, crash, p3b: backAgain, lock: staleLock,
   p4a: accountsApart, p4b: nothingLeaked, p6: guardCases,
+  // A failed installation is one failed mark; what was installed is still tried.
+  installed: async (code) => mark("INSTALL", "install.sh --full on a machine with nothing installed: exit code", Number(code), "=", 0),
   verdict: (...ids) => printVerdict(ids),
 };
 const [step, ...args] = process.argv.slice(2);
