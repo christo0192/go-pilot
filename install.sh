@@ -112,6 +112,10 @@ run_doctor() {
   chk "official Herdr skill for Pi"       '[ -f "$HOME/.pi/agent/skills/herdr/SKILL.md" ]'
   chk "official Herdr skill for Claude"   '[ -f "$HOME/.claude/skills/herdr/SKILL.md" ]'
   chk "official Herdr skill for Codex"    '[ -f "${CODEX_HOME:-$HOME/.codex}/skills/herdr/SKILL.md" ]'
+  if [[ -d skills/gopilot-auto ]]; then
+    chk "gopilot-auto skill for Claude"       '[ -f "${AUTO_SKILL_DIRS[0]}/SKILL.md" ]'
+    chk "gopilot-auto skill for Codex and Pi" '[ -f "${AUTO_SKILL_DIRS[1]}/SKILL.md" ]'
+  fi
   chk "Herdr Pi integration installed"    'herdr integration status | grep -qE "^pi: (current|installed)"'
   chk "Herdr Codex integration installed" 'herdr integration status | grep -qE "^codex: (current|installed)"'
   chk "Go-pilot Pi skills registered"     'grep -qF '"'"'.pi/skills'"'"' "$HOME/.pi/agent/settings.json"'
@@ -515,6 +519,22 @@ ensure_agent_integrations() {
   install_verified_herdr_skill
   node scripts/install-pi-resources.mjs "$HOME/.pi/agent/settings.json" "$PWD"
   info "registered Go-pilot's Pi skills and tool-call repair extension globally"
+}
+
+# Go-pilot's own workflow skill, for Claude Code and for Codex and Pi (which both
+# read ~/.agents/skills). Replaces our files only; anything else there stays.
+AUTO_SKILL_DIRS=("$HOME/.claude/skills/gopilot-auto" "$HOME/.agents/skills/gopilot-auto")
+install_auto_skill() {
+  [[ "$FULL" == "1" && -d skills/gopilot-auto ]] || return 0
+  local destination file
+  for destination in "${AUTO_SKILL_DIRS[@]}"; do
+    while IFS= read -r -d '' file; do
+      file="${file#skills/gopilot-auto/}"
+      mkdir -p "$(dirname "$destination/$file")"
+      install -m 0644 "skills/gopilot-auto/$file" "$destination/$file"
+    done < <(find skills/gopilot-auto -type f -print0)
+  done
+  info "installed the gopilot-auto skill for Claude, Codex, and Pi"
 }
 
 # Make ~/.local/bin and the npm global bin dir survive into FUTURE shells: the
@@ -1071,6 +1091,7 @@ main() {
   ensure_full_rig
   ensure_frontier_clis
   ensure_agent_integrations
+  install_auto_skill
   ensure_tools
   ensure_herdr_config
 

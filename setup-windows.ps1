@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
   [switch]$Resume,
-  [string]$BootstrapPath = (Join-Path $PSScriptRoot 'setup.cmd'),
+  [string]$BootstrapPath,
   # Ask nothing about the optional model gateway key (unattended setup).
   [switch]$SkipGatewayKey,
   # Another copy of Go-pilot: a web address, or a folder as Linux sees it.
@@ -13,6 +13,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Not a default value above: Windows PowerShell has no $PSScriptRoot there yet.
+if (-not $BootstrapPath) { $BootstrapPath = Join-Path $PSScriptRoot 'setup.cmd' }
 $oldWslenv = $env:WSLENV
 $Distro = 'Ubuntu'
 $RepoDir = '~/Go-pilot'
@@ -31,7 +33,10 @@ function Test-Administrator {
 }
 function Set-Resume {
   $cmd = 'cmd.exe /c ""{0}""' -f $BootstrapPath
-  New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce' `
+  # A new Windows account does not have this key yet.
+  $runOnce = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
+  if (-not (Test-Path $runOnce)) { New-Item -Path $runOnce -Force | Out-Null }
+  New-ItemProperty -Path $runOnce `
     -Name $ResumeName -Value $cmd -PropertyType String -Force | Out-Null
 }
 function Clear-Resume {
