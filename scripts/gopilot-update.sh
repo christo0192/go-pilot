@@ -57,11 +57,9 @@ validate_candidate() {
     rmdir "$stage" 2>/dev/null || true
     return 1
   fi
-  if ! (
-    cd "$stage"
-    node scripts/run-tests.mjs unit
-    node scripts/routing-consistency.mjs
-  ); then
+  # Joined with &&: inside `if`, set -e is off, and a failing test in the middle
+  # would go unnoticed.
+  if ! (cd "$stage" && node scripts/run-tests.mjs unit && node scripts/routing-consistency.mjs); then
     git -C "$ROOT" worktree remove --force "$stage" >/dev/null 2>&1 || true
     return 1
   fi

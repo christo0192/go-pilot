@@ -54,7 +54,7 @@ test("Windows setup pins every Linux command to Ubuntu and masks key entry", () 
   assert.match(ps, /Install-GoPilotApp\.ps1/);
   assert.match(ps, /Programs\\Go-pilot\\GoPilot\.ps1/);
   assert.match(ps, /resumable Go-pilot session/);
-  // Seen on a real PC: with Windows line ends the Linux user was never created.
+  // Seen in a real WSL run: with Windows line ends the Linux user was never created.
   assert.match(ps, /\$bootstrap -replace "`r", ''/);
   assert.doesNotMatch(ps, /gateway key is required/);
 });
@@ -206,7 +206,7 @@ function sandbox(stubs = {}) {
   return { home, bin, env: { ...unitTestEnv(home), PATH: `${bin}:${process.env.PATH}`, USER: "tester" } };
 }
 function installSh(box, code, env = {}) {
-  return spawnSync("bash", ["-c", `source "$0"; set -euo pipefail; ${code}`, join(root, "install.sh")], {
+  return spawnSync("bash", ["-c", `source "$1"; ${code}`, "installer-test", join(root, "install.sh")], {
     env: { ...box.env, ...env }, encoding: "utf8", input: "",
   });
 }
@@ -354,6 +354,11 @@ test("Docker that does not start does not stop the Windows setup", { skip: noBas
   assert.match(r.stdout, /Setup goes on/);
 });
 
+test("failing Go-pilot tests are a to-do in an update, not a half-finished installation", { skip: noBash }, () => {
+  const r = installSh(sandbox({ node: "exit 1" }), 'run_smoke_tests; printf "GOES ON %s" "$TEST_RESULT"');
+  assert.match(r.stdout, /GOES ON FAILED$/, r.stderr);
+});
+
 test("an empty gateway key is fine, a broken one is not", { skip: noBash }, () => {
   const box = sandbox();
   mkdirSync(join(box.home, "deploy"));
@@ -383,6 +388,7 @@ test("update and rollback run without the Windows Claude folder and not in /tmp"
 const sha = execFileSync("git", ["-C", process.env.ORIGIN, "rev-parse", "main"], { encoding: "utf8" }).trim();
 console.log(JSON.stringify({ ref: "origin/main", sha }));\n`);
   writeFileSync(join(origin, "scripts/run-tests.mjs"), `import { appendFileSync } from "node:fs";
+if (process.env.TESTS_FAIL) process.exit(1);
 appendFileSync(process.env.HOME + "/seen.log", "tests " + (process.env.CLAUDE_CONFIG_DIR ?? "unset") + " " + process.cwd() + "\\n");\n`);
   writeFileSync(join(origin, "scripts/routing-consistency.mjs"), "");
   writeFileSync(join(origin, "install.sh"), 'echo "install ${CLAUDE_CONFIG_DIR-unset} $PWD" >> "$HOME/seen.log"\n');
@@ -397,13 +403,16 @@ appendFileSync(process.env.HOME + "/seen.log", "tests " + (process.env.CLAUDE_CO
   git(origin, "commit", "-qm", "two");
   const second = git(origin, "rev-parse", "HEAD");
 
-  const update = (...args) => spawnSync("bash", [join(repo, "scripts/gopilot-update.sh"), ...args], {
-    env: { ...box.env, ORIGIN: origin, CLAUDE_CONFIG_DIR: join(box.home, "windows/.claude") }, encoding: "utf8",
+  const update = (args, env = {}) => spawnSync("bash", [join(repo, "scripts/gopilot-update.sh"), ...args], {
+    env: { ...box.env, ORIGIN: origin, CLAUDE_CONFIG_DIR: join(box.home, "windows/.claude"), ...env }, encoding: "utf8",
   });
-  let r = update("--channel", "nightly", "--auto");
+  let r = update(["--channel", "nightly", "--auto"], { TESTS_FAIL: "1" });
+  assert.equal(r.status, 24, "a version that fails its tests must not be installed");
+  assert.equal(git(repo, "rev-parse", "HEAD"), first);
+  r = update(["--channel", "nightly", "--auto"]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(git(repo, "rev-parse", "HEAD"), second);
-  r = update("--rollback");
+  r = update(["--rollback"]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(git(repo, "rev-parse", "HEAD"), first);
 

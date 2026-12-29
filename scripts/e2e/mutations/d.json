@@ -20,5 +20,8 @@
   {"file": "desktop/windows/Install-GoPilotApp.ps1", "find": "--exec loginctl enable-linger", "replace": "--exec true", "test": "scripts/installer.test.mjs"},
   {"file": "desktop/windows/GoPilot.ps1", "find": "                    Set-AutoUpdate $false\n", "replace": "", "test": "scripts/installer.test.mjs"},
   {"file": "setup-windows.ps1", "find": "  Test-ThisPC -CanAsk", "replace": "  # Test-ThisPC -CanAsk", "test": "scripts/installer.test.mjs"},
-  {"file": "setup-windows.ps1", "find": "  if ($FreeGB -ge $NeedGB) { return }", "replace": "  return", "test": "scripts/installer.test.mjs"}
+  {"file": "setup-windows.ps1", "find": "  if ($FreeGB -ge $NeedGB) { return }", "replace": "  return", "test": "scripts/installer.test.mjs"},
+  {"file": "scripts/gopilot-update.sh", "find": "&& node scripts/run-tests.mjs unit && node", "replace": "&& node scripts/run-tests.mjs unit; node", "test": "scripts/installer.test.mjs"},
+  {"file": "install.sh", "find": "if [[ \"$ONE_CLICK\" == \"1\" ]]; then die \"Go-pilot's own tests failed, so setup is not ready.\"; fi\n    add_todo \"Go-pilot's own tests failed here. Run: node scripts/run-tests.mjs unit\"", "replace": "false", "test": "scripts/installer.test.mjs"},
+  {"file": "setup-windows.ps1", "find": "($bootstrap -replace \"`r\", '')", "replace": "$bootstrap", "test": "scripts/installer.test.mjs"}
 ]

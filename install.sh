@@ -986,7 +986,8 @@ run_smoke_tests() {
   else
     TEST_RESULT="FAILED"
     warn "unit tests reported failures — run 'node scripts/run-tests.mjs unit' to see them."
-    [[ "$ONE_CLICK" == "1" ]] && die "Repository smoke tests failed; setup is not ready."
+    if [[ "$ONE_CLICK" == "1" ]]; then die "Go-pilot's own tests failed, so setup is not ready."; fi
+    add_todo "Go-pilot's own tests failed here. Run: node scripts/run-tests.mjs unit"
   fi
 }
 
