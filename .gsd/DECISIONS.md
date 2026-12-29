@@ -258,3 +258,14 @@ session would not have come back. Six ways of stopping real idle sessions from o
 ## D48 - "At least one" program is stopped at the ceiling, not "exactly one" (2026-12-29, measured)
 With two programs over the shared ceiling the kernel sometimes stops both, because the memory of the first is not back
 yet: 5 of 24 tries in WSL2, 16 of 24 on a GitHub runner. No setting was found that prevents it. The texts say so.
+
+## D49 - The safety check asks alone, without extra permission rules (2026-12-29, measured; changes D44)
+With a matching rule Claude shows "Rule Bash(gh pr merge *) says to ask" instead of the plain sentence. If the check is
+missing or crashes, the hook command itself asks; if it hangs, Claude blocks the command after 20 seconds.
+
+## D50 - A session remembers who asked, not only that someone asked (2026-12-29, measured)
+Helpers keep working while Claude waits for an answer. Before, their next command turned "needs you" into "working" and
+hid the question: 7 of 11 cases with the real program were wrong, none after the change.
+
+## D51 - The account's address may appear in Claude's own conversation files (2026-12-29, measured)
+A plain `claude` without Go-pilot writes it there too. A login token may appear nowhere outside its account's settings.
