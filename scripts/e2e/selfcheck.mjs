@@ -16,7 +16,7 @@ import { checkMutations } from "./mutate.mjs";
 
 const expect = (what, ok, detail = "") => mark("SELF", what, !!ok, "=", true, "", detail);
 const HOG = join(HERE, "hog.mjs");
-const post = (text, token) => fetch(`${API_URL}/v1/messages`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ model: "m", tools: [{ name: "Bash" }], messages: [{ role: "user", content: text }] }) }).then((r) => r.text());
+const post = (text, token) => fetch(`${API_URL}/v1/messages`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ model: "m", stream: true, tools: [{ name: "Bash" }], messages: [{ role: "user", content: text }] }) }).then((r) => r.text());
 
 const server = await serve();
 if (!herdrUp()) { spawn("herdr", ["--session", "gopilot", "server"], { env: userEnv(), detached: true, stdio: "ignore" }).unref(); await until(herdrUp, 15_000); }
@@ -25,7 +25,7 @@ const pane = openPane(HOME, "selfcheck");
 expect("a pane where nobody answers gives no time", (await ask({ pane }, "MARK-NOBODY", 2000)) === null);
 expect("a pane that is not there gives no time", (await ask({ pane: "w99:p9" }, "MARK-GONE", 1000)) === null);
 expect("a shell is not taken for a working Claude", !(await toPrompt(pane, "selfcheck", 2000)).ok);
-type(pane, "sleep 1; echo 'REPLY(MARK-LATE)'");
+type(pane, "sleep 1; printf 'REP%s\\n' 'LY(MARK-LATE)'"); // in two parts, so that the typed line is not the answer
 expect("a late answer is measured as late", (await ask({ pane }, "MARK-LATE", 5000)) >= 900);
 
 await Promise.all([post("MARK-Q1 [[SLOW:300]]", "a"), post("MARK-Q2 [[SLOW:300]]", "b")]);

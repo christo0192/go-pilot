@@ -7,6 +7,10 @@ useradd -m -s /bin/bash "$user"
 printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$user" > /etc/sudoers.d/e2e-owner
 usermod -aG docker "$user" 2>/dev/null || true
 loginctl enable-linger "$user"
+# The installer must bring its own Node, as on a new machine. The harness keeps the runner's, out of everyone's PATH.
+mkdir -p /opt/harness && cp -L "$(command -v node)" /opt/harness/node
+rm -f /usr/local/bin/node /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+if command -v node; then echo "there is still a Node on this machine" >&2; fi
 uid="$(id -u "$user")"
 for _ in $(seq 1 100); do [[ -S "/run/user/$uid/bus" ]] && break; sleep 0.1; done
 [[ -S "/run/user/$uid/bus" ]] || { echo "no user manager for the test user" >&2; exit 1; }

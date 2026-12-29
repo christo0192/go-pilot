@@ -32,8 +32,9 @@ export const loginEnv = (account) => ({ CLAUDE_CODE_OAUTH_TOKEN: tokenFor(accoun
 export async function addAccount(name, { address = false, settings = {} } = {}) {
   const pane = openPane(HOME, `add-${name}`), file = join(accountDir(name), "settings.json");
   type(pane, `gopilot account add ${name}; echo ADD-EXIT=$?`);
-  const text = () => screen(pane).join("\n");
-  const asked = await until(() => existsSync(file) && /Enter/.test(text()), 60_000, 200);
+  // A pane is narrow and breaks words at its edge, so words are looked for without spaces and line ends.
+  const text = () => screen(pane).join("\n"), packed = () => text().replace(/\s+/g, "");
+  const asked = await until(() => existsSync(file) && /pressEnter/i.test(packed()), 60_000, 200);
   shot(pane, `account-${name}-steps`);
   if (asked === null) return { ok: false, why: "the steps never appeared", pane };
   const before = readFileSync(file, "utf8"), hadPlace = before.includes("PASTE-HERE");
@@ -43,9 +44,9 @@ export async function addAccount(name, { address = false, settings = {} } = {}) 
   // The address stands for the owner's: Claude keeps it here, and `claude auth status` can print it.
   if (address) writeFileSync(join(accountDir(name), ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: addressFor(name), organizationName: addressFor(name) } }), { mode: 0o600 });
   press(pane, "enter");
-  await until(() => /ADD-EXIT=\d/.test(text()), 60_000, 200);
+  await until(() => /ADD-EXIT=\d/.test(packed()), 60_000, 200);
   shot(pane, `account-${name}-done`);
-  return { ok: /ADD-EXIT=0/.test(text()), hadPlace, copied: json.permissions?.allow?.includes("Bash") === true, why: text().slice(-400), pane };
+  return { ok: /ADD-EXIT=0/.test(packed()), hadPlace, copied: json.permissions?.allow?.includes("Bash") === true, why: text().slice(-400), pane };
 }
 
 export async function newSession(s) {

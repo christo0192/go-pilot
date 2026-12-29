@@ -1,8 +1,7 @@
 # The simulation on real Windows with real WSL2: the closest thing to the owner's 16 GB PC.
 # Go-pilot is installed by setup-windows.ps1 and opened by GoPilot.ps1, as from setup.cmd and the Start menu icon.
-# -Part load   = first run, P1, P1b, P2b      -Part crash = first run, window closed, P3 with `wsl --terminate`, P4
+# Order: first run, P1, P1b, P2b, window closed, P3 with `wsl --terminate`, P4. A failed mark never stops the later steps.
 # Only stand-in on this side: a local git remote in place of GitHub's.
-param([Parameter(Mandatory)][ValidateSet('load', 'crash')][string]$Part)
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'
 $Distro = 'Ubuntu'
@@ -57,6 +56,7 @@ try {
   & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$Repo\setup-windows.ps1" -SkipGatewayKey -RepoUrl (ConvertTo-Mount $remote) *>&1 | Tee-Object "$Evidence\setup.txt" | Out-Host
   $setup = $LASTEXITCODE
   Say "setup finished with exit code $setup"
+  if ($setup -ne 0) { throw "FAIL SETUP setup-windows.ps1 exit code: $setup (must be 0); nothing after it can run" }
   Add-Mark 'SETUP' 'setup-windows.ps1 exit code' $setup '=' 0
   Add-Mark 'SETUP' 'time for the whole setup' ([math]::Round($Clock.Elapsed.TotalMinutes, 1)) '<=' 20 'min'
   $opened = Wait-For 'the window that setup opens is there' { (Get-Window).Count -gt 0 } 120
@@ -65,34 +65,28 @@ try {
 
   Invoke-Step up /mnt/c/Projects
   Show-Windows 'with 8 sessions'
-  if ($Part -eq 'load') {
-    Invoke-Step p1
-    Clear-KernelLog; Invoke-Step p1b; Save-KernelLog P1b
-    Show-Windows 'after six builds at once'
-    Clear-KernelLog; Invoke-Step p2b; Save-KernelLog P2b
-    $expected = 'SETUP', 'FIRST', 'P1', 'P1b', 'P2b'
-  } else {
-    Say 'closing the window'
-    Get-Window | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    $closed = Wait-For 'the window is gone' { (Get-Window).Count -eq 0 } 20
-    Add-Mark 'P3' 'window closed' $closed '=' $true
-    Invoke-Step alive
-    Invoke-Step wave
-    Invoke-Step p4a
-    Invoke-Step p3a
-    Say 'the PC crashes: wsl --terminate'
-    & wsl.exe --terminate $Distro | Out-Null
-    $stopped = Wait-For 'Ubuntu has stopped' { ((& wsl.exe -l --running -q) -join ' ') -notmatch $Distro } 30
-    Invoke-Step api
-    Add-Mark 'P3' 'Linux was really stopped' $stopped '=' $true
-    Open-GoPilot
-    Invoke-Step p3b 'click on the icon'
-    Invoke-Step lock
-    $logs = ConvertTo-Mount (Join-Path $env:LOCALAPPDATA 'Go-pilot')
-    Invoke-Step p4b $logs
-    $expected = 'SETUP', 'FIRST', 'P3', 'P4'
-  }
-  Invoke-Step verdict @expected
+  Invoke-Step p1
+  Clear-KernelLog; Invoke-Step p1b; Save-KernelLog P1b
+  Show-Windows 'after six builds at once'
+  Clear-KernelLog; Invoke-Step p2b; Save-KernelLog P2b
+  Say 'closing the window'
+  Get-Window | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  $closed = Wait-For 'the window is gone' { (Get-Window).Count -eq 0 } 20
+  Add-Mark 'P3' 'window closed' $closed '=' $true
+  Invoke-Step alive
+  Invoke-Step p4a
+  Invoke-Step p3a
+  Say 'the PC crashes: wsl --terminate'
+  & wsl.exe --terminate $Distro | Out-Null
+  $stopped = Wait-For 'Ubuntu has stopped' { ((& wsl.exe -l --running -q) -join ' ') -notmatch $Distro } 30
+  Invoke-Step api
+  Add-Mark 'P3' 'Linux was really stopped' $stopped '=' $true
+  Open-GoPilot
+  Invoke-Step p3b 'click on the icon'
+  Invoke-Step lock
+  $logs = ConvertTo-Mount (Join-Path $env:LOCALAPPDATA 'Go-pilot')
+  Invoke-Step p4b $logs
+  Invoke-Step verdict SETUP FIRST P1 P1b P2b P3 P4
   $code = $StepCode
 } catch {
   Say "STOPPED: $($_.Exception.Message) $($_.ScriptStackTrace)"

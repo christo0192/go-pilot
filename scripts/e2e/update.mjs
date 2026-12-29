@@ -30,7 +30,8 @@ const STEPS = {
     const r = run("bash", ["install.sh", "--one-click"], { cwd: INSTALL, timeout: 900_000, env: { ...process.env, GOPILOT_WORKHORSE_KEY: ["sk", "simulation", "0000"].join("-") } });
     saveOut("install-old.txt", r.out + r.err);
     mark("P5", "the July version installs: exit code", r.code, "=", 0, "", (r.err || r.out).slice(-300));
-    note(`Claude Code after the July install: ${claudeVersion()}`);
+    if (r.code !== 0) saveOut("old-tests.txt", sh("node --test 2>&1 | grep -v '^[✔▶]'", { cwd: INSTALL, timeout: 300_000 }));
+    note(`Node ${sh("node --version")}, Claude Code after the July install: ${claudeVersion()}`);
     saveState({ target, old });
   },
   // The owner's own changes, and a Windows Claude folder as it looks in real life.
@@ -57,6 +58,7 @@ const STEPS = {
     run("git", ["-C", REMOTE, "update-ref", "refs/heads/main", state.target]);
     const r = run("bash", [join(INSTALL, "scripts/gopilot-update.sh"), "--channel", "nightly", "--auto"], { cwd: HOME, env: launcherEnv(), timeout: 900_000 });
     saveOut("update.txt", r.out + r.err);
+    if (r.code !== 0) saveOut("new-tests.txt", sh("node scripts/run-tests.mjs unit 2>&1 | grep -v '^[✔▶]'", { cwd: INSTALL, timeout: 300_000 }));
     mark("P5", "the old updater brings the new version: exit code", r.code, "=", 0, "", (r.out + r.err).slice(-400));
     mark("P5", "installed commit is the new one", git("rev-parse", "HEAD"), "=", state.target);
     STEPS.untouched("the update");
@@ -65,10 +67,10 @@ const STEPS = {
     mark("P5", "the `gopilot` command answers", run("gopilot", ["list", "--json"]).code, "=", 0);
     mark("P5", "local changes in the installed copy", git("status", "--porcelain", "--untracked-files=no"), "=", "");
   },
-  untouched(after) {
+  untouched(after, same = (now, before) => now === before) {
     const state = loadState(), diff = changes(state.windows, folderPrint(WINDOWS)), now = kept();
     mark("P5", `files changed in the Windows .claude folder by ${after}`, diff.length, "=", 0, "", diff.join(" ; "));
-    for (const name of Object.keys(KEEP)) mark("P5", `${name} is as the owner left it after ${after}`, now[name] !== null && now[name] === state.kept[name], "=", true);
+    for (const name of Object.keys(KEEP)) mark("P5", `${name} is as the owner left it after ${after}`, now[name] !== null && same(now[name], state.kept[name]), "=", true);
   },
   rollback() {
     // The smoke run in between wrote its own login into ~/.claude/settings.json, as an owner would: that is the text to keep now.
@@ -79,7 +81,9 @@ const STEPS = {
     saveOut("rollback.txt", r.out + r.err);
     mark("P5", "rollback: exit code", r.code, "=", 0, "", (r.out + r.err).slice(-400));
     mark("P5", "rollback: the July version is back", git("rev-parse", "HEAD"), "=", own.old);
-    STEPS.untouched("the rollback");
+    // The July installer adds its own Herdr hook to ~/.claude/settings.json each time it runs; everything else must stay.
+    const withoutHooks = (text) => { try { return JSON.stringify({ ...JSON.parse(text), hooks: undefined }); } catch { return text; } };
+    STEPS.untouched("the rollback (apart from the July version's own hook)", (now, before) => withoutHooks(now) === withoutHooks(before));
     mark("P5", `rollback: session records are still in ${RECORDS.replace(HOME, "~")}`, recordNames().length, "=", before);
     mark("P5", "rollback: there were records to keep", before, ">=", 8);
     mark("P5", "rollback: the newer Claude stays", atLeast(claudeVersion(), "2.1.358"), "=", true);

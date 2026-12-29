@@ -6,6 +6,7 @@ name: E2E
 # Kept apart from CI: the updater follows commits whose "CI" run is green, and a lost runner here must not stop updates.
 on:
   pull_request:
+    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
@@ -38,17 +39,17 @@ jobs:
           own git clone --quiet /home/owner/remote.git /home/owner/Go-pilot
           own bash -c 'mkdir -p ~/e2e-out; cd ~/Go-pilot && bash install.sh --full 2>&1 | tee ~/e2e-out/install.txt'
       - name: Can the measuring tools report a failure?
-        run: bash scripts/e2e/as-owner.sh node /home/owner/harness/scripts/e2e/selfcheck.mjs
+        run: bash scripts/e2e/as-owner.sh /opt/harness/node /home/owner/harness/scripts/e2e/selfcheck.mjs
       - name: Eight sessions, memory, crash, accounts
         if: matrix.part == 'load-crash-accounts'
         run: |
-          step() { bash scripts/e2e/as-owner.sh node /home/owner/harness/scripts/e2e/sessions.mjs "$@"; }
+          step() { bash scripts/e2e/as-owner.sh /opt/harness/node /home/owner/harness/scripts/e2e/sessions.mjs "$@"; }
           for s in up p1 p4a p2 p3a crash p3b lock p4b; do step "$s"; done
           step verdict SELF FIRST P1 P2 P3 P4
       - name: Dangerous commands ask first
         if: matrix.part == 'asking-first'
         run: |
-          step() { bash scripts/e2e/as-owner.sh node /home/owner/harness/scripts/e2e/sessions.mjs "$@"; }
+          step() { bash scripts/e2e/as-owner.sh /opt/harness/node /home/owner/harness/scripts/e2e/sessions.mjs "$@"; }
           step start; step p6
           step verdict SELF P6
       - name: Collect the evidence
@@ -91,21 +92,16 @@ jobs:
       - run: GOPILOT_E2E=1 node scripts/e2e/auto-skill.mjs
 
   wsl-e2e:
-    name: wsl-e2e (${{ matrix.part }})
     runs-on: windows-latest
     timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [load, crash]
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0, persist-credentials: false }
-      - run: pwsh -NoProfile -File scripts/e2e/wsl.ps1 -Part ${{ matrix.part }}
+      - run: pwsh -NoProfile -File scripts/e2e/wsl.ps1
         shell: pwsh
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "wsl-e2e-${{ matrix.part }}", path: "${{ runner.temp }}/evidence", retention-days: 14 }
+        with: { name: wsl-e2e, path: "${{ runner.temp }}/evidence", retention-days: 14 }
 
   update-e2e:
     runs-on: ubuntu-latest
@@ -117,8 +113,8 @@ jobs:
         run: sudo env GITHUB_RUN_ID="$GITHUB_RUN_ID" bash scripts/e2e/ubuntu-setup.sh "$PWD" "$(git rev-parse HEAD)"
       - name: July version, own settings, update, eight sessions, rollback
         run: |
-          update() { bash scripts/e2e/as-owner.sh node /home/owner/harness/scripts/e2e/update.mjs "$@"; }
-          step() { bash scripts/e2e/as-owner.sh node /home/owner/harness/scripts/e2e/sessions.mjs "$@"; }
+          update() { bash scripts/e2e/as-owner.sh /opt/harness/node /home/owner/harness/scripts/e2e/update.mjs "$@"; }
+          step() { bash scripts/e2e/as-owner.sh /opt/harness/node /home/owner/harness/scripts/e2e/sessions.mjs "$@"; }
           update old; update change; update update
           step up
           update rollback
