@@ -1,8 +1,8 @@
 // The gopilot-auto skill: every rule that keeps an agent honest is tested by running the real program
 // in a real Git repository. The "agent" in the drive tests is a small script that stands in for an AI CLI.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..");
 const AUTO = join(repo, "skills", "gopilot-auto", "auto.mjs");
 const made = [];
+delete process.env.CLAUDE_CODE_SESSION_ID; // the tests may themselves run inside a Claude session
 after(() => made.forEach((d) => rmSync(d, { recursive: true, force: true, maxRetries: 5 })));
 
 const git = (cwd, ...args) => {
@@ -23,7 +24,7 @@ function project({ repository = true } = {}) {
   writeFileSync(join(dir, "app.txt"), "one\n");
   if (repository) { git(dir, "init", "-q", "-b", "main"); git(dir, "add", "-A"); git(dir, "commit", "-qm", "first"); }
   const auto = (args, opts = {}) => {
-    const r = spawnSync(process.execPath, [AUTO, ...args], { cwd: opts.cwd ?? dir, encoding: "utf8", input: opts.input ?? "" });
+    const r = spawnSync(process.execPath, [AUTO, ...args], { cwd: opts.cwd ?? dir, encoding: "utf8", input: opts.input ?? "", env: { ...process.env, ...opts.env } });
     return { code: r.status, out: r.stdout, err: r.stderr, all: r.stdout + r.stderr };
   };
   const ok = (...args) => { const r = auto(args); assert.equal(r.code, 0, `${args.join(" ")}\n${r.all}`); return r.out; };
@@ -50,7 +51,7 @@ test("a normal run goes through every step in order and ends with the report", (
   const p = project(); toReview(p, "normal");
   p.write("review.md", REVIEW(0)); p.ok("done", "--by", "agent", "clean");
   assert.match(p.ok("done", "went through the list"), /Get the user's yes/);
-  p.ok("done", "--quote", "you may merge it when the checks are green");
+  p.no(/Quote the whole sentence: "You may merge it when the checks are green\."/, "done", "--quote", "may merge it"); p.ok("done", "--quote", "you may merge it when the checks are green");
   p.ok("done", "merged"); p.ok("done", "used it once"); p.write("report.md", REPORT);
   const last = p.ok("done", "written");
   assert.match(last, /finished, 14 of 14/); assert.match(last, /Tell the user now/); assert.match(last, /a real phone/);
@@ -118,14 +119,121 @@ test("open review findings lead back to the build, and three rounds end with the
 
 test("the user's yes cannot be made up", () => {
   const p = project(); toReview(p, "high"); p.write("review.md", REVIEW(0)); p.ok("done", "--by", "agent", "clean"); p.ok("done", "tried it");
-  p.no(/has not said yes/, "done", "user is fine with it"); p.no(/not the user's words/, "done", "--quote", "go ahead and delete everything"); p.no(/not the user's words/, "done", "--quote", "you");
+  p.no(/has not said yes/, "done", "user is fine with it"); p.no(/not the user's words/, "done", "--quote", "go ahead and delete everything"); p.no(/Quote the whole sentence/, "done", "--quote", "you");
   assert.match(p.ok("ask", "Merge now?"), /end your turn/); p.no(/waiting/, "done", "yes"); p.no(/waiting/, ...PASS);
-  p.ok("answer", "yes, merge"); assert.match(p.ok("done", "they said yes"), /Ship it/);
+  p.no(/--yes.*--no.*--other/s, "answer", "yes, merge"); assert.match(p.ok("answer", "--yes", "yes, merge"), /Ship it/);
+  p.ok("done", "merged"); assert.match(p.ok("done", "used it"), /yes, merge/, "the report names the words that allowed it");
+});
+
+const toApprove = (p) => { toReview(p, "normal"); p.write("review.md", REVIEW(0)); p.ok("done", "--by", "agent", "clean"); p.ok("done", "tried it"); };
+const toCheck = (p) => { toBuild(p); p.change("x\n"); p.ok("done", "built"); p.ok("done", "--by", "agent", "tests"); };
+const MAY = "You may merge it when the checks are green.";
+
+test("a no is a no", () => {
+  const p = project(); toApprove(p); p.ok("ask", "Merge now?");
+  p.no(/has a "no" in it/, "answer", "--yes", "No, do not merge"); const out = p.ok("answer", "--no", "No, do not merge");
+  assert.match(out, /The user said no: "No, do not merge"/); p.no(/said no/, "done", "ok"); p.no(/said no/, "done", "--quote", MAY);
+  const report = p.ok("skip", "they do not want it published"); assert.match(report, /Write the report/); assert.match(report, /"Ship it" was skipped/);
+});
+
+test("a sentence that forbids it is no permission, and another answer is no yes", () => {
+  const p = project(); toApprove(p); const s = p.state(); s.request = "Add a line. Do not merge this yet."; p.write("state.json", JSON.stringify(s));
+  p.no(/has a "no" in it/, "done", "--quote", "Do not merge this yet."); p.no(/whole sentence/, "done", "--quote", "merge this yet");
+  p.ok("ask", "Merge, and which branch?"); assert.match(p.ok("answer", "--other", "the branch is main"), /Get the user's yes/); p.no(/has not said yes/, "done", "ok");
+});
+
+test("a no with a wish leads back to the build, and publishing needs a new yes", () => {
+  const p = project(); toApprove(p); p.ok("ask", "Merge now?"); p.ok("answer", "--no", "first make it three lines");
+  assert.match(p.ok("back", "three lines"), /Change this, and nothing else: three lines/); p.change("one\ntwo\nthree\n"); p.ok("done", "three lines");
+  p.no(/No check was recorded/, "done", "x"); p.ok(...PASS); p.ok("done", "used it"); p.ok("done", "--by", "agent", "clean"); assert.match(p.ok("done", "tried it"), /Get the user's yes/);
+});
+
+test("code that changed after the yes is not published as if it had been checked", () => {
+  const p = project(); toApprove(p); p.ok("done", "--quote", MAY); p.change("broken\n");
+  const why = p.no(/not the code that was checked/, "done", "merged"); assert.match(why, /app\.txt/); assert.match(why, / back /);
+  p.ok("done", "--because", "the merge brought in work of others", "merged"); assert.match(p.ok("done", "used it"), /the merge brought in work of others/);
+});
+
+test("a yes to code that changed while the user was thinking does not count", () => {
+  const p = project(); toApprove(p); p.ok("ask", "Merge?"); p.change("other\n"); p.no(/no longer counts/, "answer", "--yes", "yes please"); assert.match(p.ok("next"), /Run it/);
+});
+
+test("an answered question moves on, and is shown as it was said", () => {
+  const p = project(); p.ok("start", "make it better"); p.ok("lane", "normal", "x"); p.ok("done", "looked");
+  assert.match(p.ok("ask", "Red or blue? I recommend blue."), /answer "<their exact words>"/);
+  const out = p.ok("answer", "blue, and bigger"); assert.match(out, /Write the plan/); assert.match(out, /blue, and bigger/);
+});
+
+test("a mistyped check can be taken back with a reason, and the report says so", () => {
+  const p = project(); toCheck(p);
+  p.no(/FAILED/, "check", "--", "no-such-program-here", "x"); p.ok(...PASS); p.no(/Still failing.*check --drop/s, "done", "fine");
+  p.no(/reason/i, "check", "--drop", "no-such-program-here x"); p.no(/No failed check/, "check", "--drop", "something else", "typo"); p.no(/No failed check/, "check", "--drop", PASS.slice(2).join(" "), "a passed one");
+  p.ok("check", "--drop", "no-such-program-here x", "wrong name"); p.ok("done", "used it");
+  p.write("review.md", REVIEW(0)); p.ok("done", "--by", "agent", "clean"); p.ok("skip", "no screen"); p.ok("done", "--quote", MAY); p.ok("done", "merged");
+  assert.match(p.ok("skip", "nothing released"), /no-such-program-here x.*wrong name/);
+});
+
+test("a whole command line in quotes runs as one, and the folder counts", () => {
+  const p = project(); toCheck(p); p.ok("check", "--", "node -e 0 && node -e 0"); p.no(/exit 4/, "check", "--", "node -e 0 && node -e process.exitCode=4"); p.ok("check", "--drop", "node -e 0 && node -e process.exitCode=4", "a test of the test");
+  for (const [name, exit] of [["a", 1], ["b", 0]]) { mkdirSync(join(p.dir, name)); writeFileSync(join(p.dir, name, "t.mjs"), `process.exit(${exit})`); }
+  const at = (name) => p.auto(["check", "--", process.execPath, "t.mjs"], { cwd: join(p.dir, name) }).code; assert.equal(at("a"), 1); assert.equal(at("b"), 0);
+  p.no(/Still failing/, "done", "the same words in another folder are another check");
+});
+
+test("the user can stop the run at any moment and go on later", () => {
+  const p = project(); p.ok("start", "do it"); assert.match(p.ok("next"), /tell you to stop\?.* pause /); p.no(/their words/, "pause");
+  assert.match(p.ok("pause", "stop here please"), /end your turn/); assert.equal(p.auto(["hook"], { input: JSON.stringify({ cwd: p.dir }) }).out, ""); p.no(/paused/, "done", "x");
+  assert.match(p.ok("next"), /Choose the lane/); assert.equal(p.state().status, "working");
+});
+
+test("a program that writes into the project is named, and does not make an endless loop", () => {
+  const p = project(); toCheck(p);
+  for (let i = 1; i <= 5; i++) {
+    p.ok(...PASS); writeFileSync(join(p.dir, "app.log"), "line\n".repeat(i)); const moves = p.state().moves;
+    if (i === 5) { p.no(/stopped.*app\.log/s, "done", "used it"); break; }
+    assert.match(p.no(/app\.log/, "done", "used it"), /\.gitignore/); assert.equal(p.state().moves, moves, "a refusal is no progress");
+  }
+  p.ok("answer", "ignore that file"); writeFileSync(join(p.dir, ".gitignore"), "*.log\n"); p.ok(...PASS); p.ok("done", "used it");
+});
+
+test("a false alarm needs no change in the code, only a reason", () => {
+  const p = project(); toReview(p, "normal"); p.write("review.md", REVIEW(1)); p.ok("done", "--by", "agent", "found one");
+  p.no(/Nothing has changed.*--because/s, "done", "it was wrong"); p.ok("done", "--because", "the finding was a false alarm", "looked again"); assert.match(p.ok("next"), /Run it/);
+});
+
+test("a change of the same length in the same second is still a change", () => {
+  // Git trusts a file's time only when the file is older than the index.
+  const p = project(), file = join(p.dir, "app.txt"), then = 1700000000; utimesSync(file, then, then); git(p.dir, "add", "-A"); toBuild(p);
+  p.change("two\n"); utimesSync(file, then, then); utimesSync(join(p.dir, ".git", "index"), then, then); p.ok("done", "built");
+});
+
+test("when Git cannot read the folder it says so instead of trusting old checks", () => {
+  const p = project(); toCheck(p); p.ok(...PASS); const inner = join(p.dir, "inner"); mkdirSync(inner); git(inner, "init", "-q"); writeFileSync(join(inner, "a"), "x");
+  p.no(/Git cannot read.*inner/s, "done", "used it"); writeFileSync(join(p.dir, ".gitignore"), "inner/\n"); p.ok(...PASS); p.ok("done", "used it");
+});
+
+test("checks that run at the same time are all kept", async () => {
+  const p = project(); toCheck(p);
+  await Promise.all([0, 1, 2, 3, 0].map((exit) => new Promise((done) => spawn(process.execPath, [AUTO, "check", "--", process.execPath, "-e", `process.exit(${exit})`], { cwd: p.dir, stdio: "ignore" }).on("close", done))));
+  assert.equal(p.state().checks.length, 5); assert.ok(!existsSync(join(p.home, "lock")));
+});
+
+test("the hook acts only for the session that works on the run, and a new session can take over", () => {
+  const p = project(), as = (id, ...args) => p.auto(args, { env: { CLAUDE_CODE_SESSION_ID: id } }), hook = (session_id) => p.auto(["hook"], { input: JSON.stringify({ cwd: p.dir, session_id }) }).out;
+  as("one", "start", "do it"); assert.notEqual(hook("one"), ""); assert.equal(hook("two"), "", "another session in the same folder");
+  as("two", "status"); assert.equal(hook("two"), "", "looking is not taking over"); as("two", "next"); assert.notEqual(hook("two"), ""); assert.equal(hook("one"), "");
+});
+
+test("drive hands the whole instruction to a program that Windows starts through cmd", { skip: process.platform !== "win32" && "Windows only" }, () => {
+  const p = project(), folder = join(p.dir, "..", "bin & more"); mkdirSync(folder); writeFileSync(join(folder, "seen.mjs"), 'console.log("SEEN", JSON.stringify(process.argv.slice(2)));');
+  writeFileSync(join(folder, "agent.cmd"), `@"${process.execPath}" "%~dp0seen.mjs" %*\r\n`); p.ok("start", "do it");
+  const seen = JSON.parse(p.auto(["drive", "--", join(folder, "agent.cmd"), "-p"]).out.match(/SEEN (.+)/)[1]);
+  assert.equal(seen.length, 2); assert.ok(seen[1].endsWith(`node "${AUTO}" next`), seen[1]);
 });
 
 test("the report must name what was skipped or done by the builder alone", () => {
   const p = project(); toReview(p, "normal"); p.write("review.md", REVIEW(0)); p.ok("done", "--by", "self", "clean"); p.ok("skip", "no screen");
-  p.ok("done", "--quote", "you may merge it"); p.ok("done", "merged"); const text = p.ok("skip", "nothing released");
+  p.ok("done", "--quote", MAY); p.ok("done", "merged"); const text = p.ok("skip", "nothing released");
   assert.match(text, /"One review" was done by the builder/); assert.match(text, /no screen/); assert.match(text, /nothing released/);
   p.write("report.md", "## Works\nyes\n"); p.no(/Not tested/, "done", "written");
 });
@@ -153,7 +261,8 @@ test("a worktree uses the run of the main folder, or its own", () => {
   const p = project(); toBuild(p); const tree = join(p.dir, "..", "tree two"); git(p.dir, "worktree", "add", "-q", "-b", "other", tree);
   writeFileSync(join(tree, "app.txt"), "two\n"); const at = (...a) => p.auto(a, { cwd: tree });
   assert.equal(at("done", "built here").code, 0); at("done", "--by", "agent", "tests"); assert.equal(at(...PASS).code, 0);
-  assert.equal(p.auto(["done", "used it"]).code, 0, "the check belongs to the worktree, wherever the next command is run");
+  const used = p.auto(["done", "used it"]); assert.equal(used.code, 0, `the check belongs to the worktree, wherever the next command is run: ${used.all}`);
+  assert.match(at("abandon").err, /belongs to/); assert.match(p.ok("next"), /One review/, "still open");
   assert.equal(at("start", "a job of its own").code, 0); assert.match(at("next").out, /a job of its own/); assert.match(p.ok("next"), /Add a second line/);
 });
 
@@ -166,8 +275,9 @@ test("Claude's stop hook sends the agent back while there is work, and never get
   const p = project(), hook = (input) => { const r = p.auto(["hook"], { cwd: tmpdir(), input: typeof input === "string" ? input : JSON.stringify({ cwd: p.dir, ...input }) }); assert.equal(r.code, 0); assert.equal(r.err, ""); return r.out; };
   assert.equal(hook({}), "", "no run"); for (const bad of ["", "{", "null", "[]", '{"cwd":5}']) assert.equal(hook(bad), "", bad);
   p.ok("start", "do it"); const sent = JSON.parse(hook({})); assert.equal(sent.decision, "block"); assert.match(sent.reason, /Choose the lane/);
-  assert.equal(hook({ background_tasks: [{ status: "running" }] }), "", "waiting for its own helper");
-  hook({}); assert.notEqual(hook({}), ""); assert.equal(hook({}), "", "no progress after three times: let it stop");
+  assert.equal(hook({ background_tasks: [{ type: "subagent", status: "running" }] }), "", "waiting for its own helper");
+  assert.notEqual(hook({ background_tasks: [{ type: "shell", status: "running" }] }), "", "a development server runs for ever and wakes nobody");
+  assert.notEqual(hook({}), ""); assert.equal(hook({}), "", "no progress after three times: let it stop");
   p.ok("lane", "small", "x"); assert.notEqual(hook({}), "", "progress starts the count again");
   p.ok("ask", "which one?"); assert.equal(hook({}), "", "the user has to answer");
 });
@@ -180,6 +290,7 @@ if(/Choose the lane/.test(now))a("lane","normal","x");else if(/Look at one/.test
   const out = p.ok("drive", "pick a colour", "--", process.execPath, agent);
   assert.match(out, /step 1 of/); assert.match(out, /waiting for the user/); assert.match(out, /Which colour\?/);
   const q = project(); q.no(/stopped 3 times/, "drive", "do it", "--", process.execPath, "-e", "0"); q.no(/Use:/, "drive", "do it");
+  p.ok("answer", "blue"); p.ok("pause", "later"); assert.match(p.ok("drive", "--", process.execPath, agent), /agent sees: gopilot-auto: step/, "drive goes on after a pause");
 });
 
 test("the skill file is portable and names the hook that really exists", () => {

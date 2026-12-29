@@ -1,14 +1,14 @@
 [
   {
     "file": "skills/gopilot-auto/auto.mjs",
-    "find": "if (existsSync(last.dir) && codeId(last.dir) === last.code) return;",
-    "replace": "return;",
+    "find": "if (now?.id === last.code) return;\n  reopen",
+    "replace": "return;\n  reopen",
     "test": "scripts/auto-skill.test.mjs::a check counts only if it passed"
   },
   {
     "file": "skills/gopilot-auto/auto.mjs",
-    "find": "|| !said.includes(flat(opts.quote))",
-    "replace": "",
+    "find": "if (!whole) throw",
+    "replace": "if (false) throw",
     "test": "scripts/auto-skill.test.mjs::the user's yes cannot be made up"
   },
   {
@@ -43,7 +43,7 @@
   },
   {
     "file": "skills/gopilot-auto/auto.mjs",
-    "find": "if (fresh.failed >= MAX_FAILED_CHECKS)",
+    "find": "if (f.failed >= MAX_FAILED_CHECKS)",
     "replace": "if (false)",
     "test": "scripts/auto-skill.test.mjs::five failed checks in a row"
   },
@@ -58,5 +58,77 @@
     "find": "if (bad.length) throw",
     "replace": "if (false) throw",
     "test": "scripts/auto-skill.test.mjs::a check counts only if it passed"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "utimesSync(copy, at, at);",
+    "replace": "",
+    "test": "scripts/auto-skill.test.mjs::a change of the same length"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "if (o.yes && FORBIDS.test(text)) throw",
+    "replace": "if (false) throw",
+    "test": "scripts/auto-skill.test.mjs::a no is a no"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "if (s.refused) throw new Stop(`The user said no.",
+    "replace": "if (false) throw new Stop(`The user said no.",
+    "test": "scripts/auto-skill.test.mjs::a no is a no"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "if (FORBIDS.test(whole)) throw",
+    "replace": "if (false) throw",
+    "test": "scripts/auto-skill.test.mjs::a sentence that forbids it"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "for (const c of wrong) c.dropped = why;",
+    "replace": "",
+    "test": "scripts/auto-skill.test.mjs::a mistyped check can be taken back"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "s.status = \"paused\";",
+    "replace": "",
+    "test": "scripts/auto-skill.test.mjs::the user can stop the run"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "if (s.changed >= MAX_CHANGED)",
+    "replace": "if (false)",
+    "test": "scripts/auto-skill.test.mjs::a program that writes into the project"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "if (now.id === last.code) return;\n    throw",
+    "replace": "return;\n    throw",
+    "test": "scripts/auto-skill.test.mjs::code that changed after the yes"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "if (o.yes) needFreshCheck(s, home);",
+    "replace": "",
+    "test": "scripts/auto-skill.test.mjs::a yes to code that changed"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "if (s.session && input.session_id && s.session !== input.session_id) return \"\";",
+    "replace": "",
+    "test": "scripts/auto-skill.test.mjs::the hook acts only for the session"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "const f = load(home);",
+    "replace": "const f = s;",
+    "test": "scripts/auto-skill.test.mjs::checks that run at the same time"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "if (r.status !== 0) throw new Stop(`Git cannot read",
+    "replace": "if (r.status !== 0) return null; if (false) throw new Stop(`Git cannot read",
+    "test": "scripts/auto-skill.test.mjs::when Git cannot read"
   }
 ]
