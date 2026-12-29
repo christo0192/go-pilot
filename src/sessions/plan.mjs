@@ -1,0 +1,134 @@
+// What scripts/gopilot-pane.sh runs, and what it says when Claude has ended.
+import { closeSync, mkdirSync, openSync, readSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { isFolder } from "./folders.mjs";
+import { lockOwner, tryLock, unlock } from "./locks.mjs";
+import { loadPart, needPart } from "./parts.mjs";
+import { stateDir, tmpFor } from "./paths.mjs";
+import { getSession, now, updateSession } from "./store.mjs";
+
+// Anything here would win over the account's own login, or confuse Claude about
+// where it runs (the last three).
+export const REMOVED = [
+  "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+  "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+  "HERDR_ENV", "CLAUDECODE", "CLAUDE_ENV_FILE",
+];
+
+export const runLock = (name) => `run-${name}`;
+export const isRunning = (name) => lockOwner(runLock(name)) !== null;
+
+// Conversations can be very large, so stop reading at the first message.
+function holdsMessage(file) {
+  let fd;
+  try { fd = openSync(file, "r"); } catch { return false; }
+  try {
+    const part = Buffer.alloc(1024 * 1024);
+    for (let rest = "", size; (size = readSync(fd, part, 0, part.length, null)) > 0;) {
+      const text = rest + part.toString("latin1", 0, size);
+      if (/"type":\s*"(?:user|assistant)"/.test(text)) return true;
+      rest = text.slice(-40);
+    }
+    return false;
+  } finally { closeSync(fd); }
+}
+
+// Claude can write a file with only a title in it before the first message.
+// Such a conversation cannot be continued by its id.
+export function hasConversation(projectsDir, id) {
+  let folders = [];
+  try { folders = readdirSync(projectsDir); } catch {}
+  return folders.some((folder) => holdsMessage(join(projectsDir, folder, `${id}.jsonl`)));
+}
+
+// Can this session start, and how? Changes nothing.
+export async function preflight(rec, { accounts } = {}) {
+  if (!isFolder(rec.project)) {
+    return { ok: false, why: "folder", text: `The folder of "${rec.name}" is not there any more: ${rec.project}\nIf the project moved, run: gopilot open ${rec.name} --folder <new folder>` };
+  }
+  accounts ??= await needPart("accounts");
+  let account;
+  try { account = await accounts.resolveAccount(rec.account); } catch {
+    return { ok: false, why: "account", text: `The account "${rec.account}" of "${rec.name}" is not there any more. The conversation is kept.\nTo go on with another account, run: gopilot move ${rec.name} <account>` };
+  }
+  const found = hasConversation(account.projectsDir, rec.conversation);
+  if (!found && rec.turns > 0) {
+    return { ok: false, why: "conversation", text: `The conversation of "${rec.name}" was not found, so it was not opened.\nTo start a new one in the same folder, press n in Home, or run: gopilot new <folder>` };
+  }
+  return { ok: true, account, resume: found };
+}
+
+// The full command for one session. `pid` is the wrapper that will run it.
+export async function plan(name, pid, deps = {}) {
+  const rec = getSession(name);
+  if (!rec) return { ok: false, text: `There is no session called "${name}".` };
+  if (rec.want !== "open") return { ok: false, text: `"${name}" is closed. To open it, run: gopilot open ${name}` };
+  if (!tryLock(runLock(name), pid)) return { ok: false, text: `"${name}" is already open in another window. To go there, run: gopilot open ${name}` };
+  try {
+    // Tells the command that opened this window that it has reacted.
+    updateSession(name, () => ({ startedAt: null, plannedAt: now() }));
+    const limits = deps.limits ?? await loadPart("limits");
+    // A command that outlived a killed Claude must not go on beside the new one.
+    if (limits) await limits.stopScope(`s-${name}`);
+    const ready = await preflight(rec, deps);
+    if (!ready.ok) { unlock(runLock(name), pid); return ready; }
+    const settings = deps.settings ?? await needPart("settings");
+    const settingsFile = await settings.renderSettings({ stateDir: stateDir() });
+    const workflow = await settings.workflowPath();
+    const tmp = tmpFor(name);
+    mkdirSync(tmp, { recursive: true, mode: 0o700 });
+    const scope = limits ? await limits.scopeArgs(`s-${name}`) : [];
+    const command = [
+      "env", ...REMOVED.flatMap((key) => ["-u", key]),
+      ...(ready.account.configDir ? [`CLAUDE_CONFIG_DIR=${ready.account.configDir}`] : []),
+      `GOPILOT_SESSION=${name}`, `TMPDIR=${tmp}`, `CLAUDE_CODE_TMPDIR=${tmp}`, "DISABLE_AUTOUPDATER=1",
+      ...scope,
+      "claude", ready.resume ? "--resume" : "--session-id", rec.conversation, "--name", name,
+      "--settings", settingsFile, "--append-system-prompt-file", workflow,
+    ];
+    const still = updateSession(name, (r) => ({
+      turn: "idle",
+      cutOff: ready.resume && (r.cutOff === true || r.turn !== "idle"),
+    }));
+    if (still?.want !== "open") { unlock(runLock(name), pid); return { ok: false, text: `"${name}" was closed while it was starting.` }; }
+    return { ok: true, cwd: rec.project, command };
+  } catch (err) {
+    unlock(runLock(name), pid);
+    throw err;
+  }
+}
+
+export async function planMain([name, pid]) {
+  let result;
+  try { result = await plan(String(name), Number(pid)); }
+  catch (err) { result = { ok: false, text: `"${name}" could not be started: ${err.message}.\nTo see what is wrong, run: gopilot doctor` }; }
+  const parts = result.ok ? ["ok", result.cwd, ...result.command] : [result.text];
+  process.stdout.write(parts.map((part) => `${part}\0`).join(""));
+  return 0;
+}
+
+export function endText(rec, code) {
+  const again = `To open it again, press o in Home, or run: gopilot open ${rec.name}`;
+  if (rec.want === "closed") return `"${rec.name}" is closed. Its conversation is kept.\n${again}`;
+  if (!rec.startedAt) {
+    if (code === 126 || code === 127) return `Claude Code was not found on this computer, so "${rec.name}" did not start.\nTo see what is missing, run: gopilot doctor`;
+    return `Claude closed before "${rec.name}" had started (code ${code}).\nIf Claude asked "Trust this folder?", choose "Yes" next time. Otherwise the reason is in the lines above.\n${again}`;
+  }
+  if (code === 137) return `"${rec.name}" was stopped by force. The usual reason is that it needed more memory than one session may use.\nThe conversation is kept. The limit is "sessionMemoryMB" in ~/.config/gopilot/config.json\n${again}`;
+  if (code === 129 || code === 143) return `"${rec.name}" was stopped from outside. The conversation is kept.\n${again}`;
+  return `Claude ended by itself (code ${code}). The conversation of "${rec.name}" is kept.\n${again}`;
+}
+
+export async function endedMain([name, exit, pid]) {
+  const code = Number(exit);
+  const rec = updateSession(String(name), (r) => {
+    const told = r.lastEnd && r.lastEnd.exit === null && r.startedAt && r.lastEnd.at >= r.startedAt;
+    const fields = { lastEnd: { reason: told ? r.lastEnd.reason : "other", exit: code, at: now() } };
+    // Exit code 0 is the owner leaving Claude, also when the end event got lost.
+    if (code === 0 && r.startedAt) Object.assign(fields, { want: "closed", turn: "idle", cutOff: false });
+    return fields;
+  });
+  if (Number(pid) > 0) unlock(runLock(String(name)), Number(pid));
+  if (rec) process.stdout.write(`\n${endText(rec, code)}\n`);
+  return 0;
+}
