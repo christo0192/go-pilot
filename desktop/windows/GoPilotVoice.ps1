@@ -33,7 +33,7 @@ $wasDown = $false
 
 $tray = New-Object System.Windows.Forms.NotifyIcon
 $tray.Icon = New-Object System.Drawing.Icon($IconPath)
-$tray.Text = 'Go-pilot Voice — F8 toggles local dictation'
+$tray.Text = 'Go-pilot Voice - F8 toggles local dictation'
 $tray.Visible = $true
 
 function Show-VoiceNotice([string]$Title, [string]$Text) {

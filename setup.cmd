@@ -1,6 +1,9 @@
 @echo off
 setlocal EnableExtensions
 title Go-pilot setup
+REM Opened from a PowerShell 7 window, this names folders that Windows PowerShell
+REM cannot use, and basic commands go missing. Empty means: use the normal ones.
+set "PSModulePath="
 set "SCRIPT_DIR=%~dp0"
 set "SETUP_DIR=%TEMP%\GoPilotSetup"
 set "SETUP_PS=%TEMP%\GoPilotSetup\setup-windows.ps1"
@@ -23,12 +26,13 @@ if not exist "%SETUP_PS%" (
 )
 
 pushd "%SETUP_DIR%"
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SETUP_PS%" -BootstrapPath "%SETUP_CMD%"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SETUP_PS%" -BootstrapPath "%SETUP_CMD%" %*
 set "RC=%ERRORLEVEL%"
 popd
 if not "%RC%"=="0" (
   echo.
-  echo Go-pilot setup stopped. Review the error above, then run this file again.
+  echo Go-pilot setup stopped. The coloured line above, or in the second setup window,
+  echo says why and what to do. Then open this file again.
   pause
 )
 exit /b %RC%

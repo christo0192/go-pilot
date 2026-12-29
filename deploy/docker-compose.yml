@@ -90,6 +90,7 @@ services:
       # Mem0's core lib keeps a SQLite "history" DB at HISTORY_DB_PATH
       # (default /app/history/history.db). The mount creates the dir + persists it.
       - mem0_history:/app/history
+    mem_limit: 1g                       # Docker is outside gopilot.slice, so it needs its own limit
     depends_on:
       postgres:
         condition: service_healthy
@@ -104,6 +105,7 @@ services:
     # mapping only if you need host psql access.
     image: pgvector/pgvector:pg17@sha256:d2ef61f42ef767baa5a1475393303cc235bcd92febd9d7014eddb48b41f3bad0
     shm_size: "128mb"
+    mem_limit: 512m
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
