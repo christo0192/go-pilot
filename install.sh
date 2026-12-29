@@ -842,7 +842,7 @@ windows_git_value() { # $1 git.exe, $2 key; prints nothing when unset
 find_credential_manager() { # $1 git.exe
   local folder candidate
   for folder in "$(dirname "$1")/.." "$(dirname "$1")/../.."; do
-    for candidate in "$folder"/{mingw64,clangarm64}/bin/git-credential-manager.exe; do
+    for candidate in "$folder"/{ucrt64,clangarm64,mingw64}/bin/git-credential-manager.exe; do
       if [[ -f "$candidate" ]]; then
         printf '%s/%s' "$(cd "$(dirname "$candidate")" && pwd -P)" "${candidate##*/}"
         return 0
@@ -980,14 +980,20 @@ run_smoke_tests() {
   fi
   # Not a bare `node --test`: that also starts the live tests, which open real
   # Herdr sessions and Mem0 on the user's machine.
-  if node scripts/run-tests.mjs unit >/dev/null 2>&1; then
+  local report="$HOME/.local/state/gopilot/setup-tests.log"
+  mkdir -p "$(dirname "$report")"
+  if node scripts/run-tests.mjs unit >"$report" 2>&1; then
     TEST_RESULT="passed"
     info "unit tests passed"
   else
     TEST_RESULT="FAILED"
-    warn "unit tests reported failures — run 'node scripts/run-tests.mjs unit' to see them."
-    if [[ "$ONE_CLICK" == "1" ]]; then die "Go-pilot's own tests failed, so setup is not ready."; fi
-    add_todo "Go-pilot's own tests failed here. Run: node scripts/run-tests.mjs unit"
+    warn "Go-pilot's own tests failed:"
+    grep -E '^(✖|not ok) ' "$report" | sort -u | head -n 10 || true
+    info "everything they printed is in $report"
+    if [[ "$ONE_CLICK" == "1" ]]; then
+      die "Go-pilot's own tests failed on this computer. Close other programs and run setup again."
+    fi
+    add_todo "Go-pilot's own tests failed here; see $report"
   fi
 }
 
