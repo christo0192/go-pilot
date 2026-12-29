@@ -2,7 +2,7 @@
 import { isFolder } from "./folders.mjs";
 import { isRunning } from "./plan.mjs";
 
-const STARTING_MS = 20_000;
+const STARTING_MS = 10_000;
 
 export function describe(rec, { running = isRunning(rec.name), folder = isFolder(rec.project), at = Date.now() } = {}) {
   if (running) {

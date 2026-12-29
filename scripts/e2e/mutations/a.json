@@ -115,8 +115,8 @@
  },
  {
   "file": "src/sessions/plan.mjs",
-  "find": "if (code === 0 && r.startedAt)",
-  "replace": "if (r.startedAt)",
+  "find": "return { lastEnd: { reason: told",
+  "replace": "return { ...(code === 0 ? { want: \"closed\" } : {}), lastEnd: { reason: told",
   "test": "src/sessions/plan.test.mjs"
  },
  {
@@ -166,6 +166,12 @@
   "find": "if (command === \"_event\") return (await import(\"../src/sessions/events.mjs\")).main(rest);",
   "replace": "if (command === \"_event\") return 2;",
   "test": "bin/gopilot.test.mjs"
+ },
+ {
+  "file": "scripts/gopilot-pane.sh",
+  "find": "if (( stopped && code == 0 )); then code=143; fi",
+  "replace": "",
+  "test": "src/sessions/plan.test.mjs"
  },
  {
   "file": "scripts/gopilot-pane.sh",

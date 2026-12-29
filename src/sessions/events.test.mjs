@@ -64,7 +64,7 @@ test("a shortened conversation keeps working; a stopped session stays open", () 
   updateSession("shop", () => ({ turn: "busy", turns: 9 }));
   const rec = fire("start", at(id, { source: "compact" }));
   assert.deepEqual([rec.turn, rec.turns], ["busy", 9]);
-  assert.equal(fire("end", at(id, { reason: "other" })).want, "open");
+  assert.equal(fire("end", at(id, { reason: "other" })).want, "open", "a restart of the computer is not the owner closing it");
 });
 
 test("a session closed while it starts is not opened again by its own start", () => {

@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { fakeAccounts, fakeLimits, fakeSettings, ownHome } from "./testing.mjs";
 
 const home = ownHome();
@@ -10,11 +11,12 @@ const { createSession, getSession, updateSession } = await import("./store.mjs")
 const { endText, endedMain, hasConversation, isRunning, plan, REMOVED } = await import("./plan.mjs");
 const { tmpFor } = await import("./paths.mjs");
 const accounts = fakeAccounts(home);
+const parts = { accounts, settings: fakeSettings, claudeInstalled: () => true };
 const project = join(home, "My Shop & 'co' $HOME");
 mkdirSync(project, { recursive: true });
 const make = (name, more = {}) => { createSession({ name, project, account: "work" }); return updateSession(name, () => more); };
 const planned = async (name, limits = fakeLimits()) => {
-  const done = await plan(name, process.pid, { accounts, limits, settings: fakeSettings });
+  const done = await plan(name, process.pid, { ...parts, limits });
   await endedMain([name, "143", String(process.pid)]);
   return done;
 };
@@ -40,7 +42,7 @@ test("the command keeps the folder as it is, uses the account and removes other 
 
 test("a missing workflow text does not keep a session from opening", async () => {
   make("textless");
-  const done = await plan("textless", process.pid, { accounts, limits: fakeLimits(), settings: { ...fakeSettings, workflowPath: () => join(home, "gone.md") } });
+  const done = await plan("textless", process.pid, { ...parts, limits: fakeLimits(), settings: { ...fakeSettings, workflowPath: () => join(home, "gone.md") } });
   await endedMain(["textless", "143", String(process.pid)]);
   assert.equal(done.ok, true);
   assert.ok(!done.command.includes("--append-system-prompt-file"));
@@ -50,6 +52,17 @@ test("main runs without CLAUDE_CONFIG_DIR", async () => {
   make("plain", { account: "main" });
   const { command } = await planned("plain");
   assert.ok(!command.some((word) => word.startsWith("CLAUDE_CONFIG_DIR=")));
+});
+
+test("without Claude on this computer: a sentence, and the session stays open for later", async () => {
+  make("early");
+  const path = process.env.PATH;
+  process.env.PATH = join(home, "empty");
+  let done;
+  try { done = await plan("early", process.pid, { accounts, settings: fakeSettings, limits: fakeLimits() }); } finally { process.env.PATH = path; }
+  assert.equal(done.ok, false);
+  assert.match(done.text, /Claude Code was not found.*\n.*gopilot doctor/);
+  assert.deepEqual([getSession("early").want, isRunning("early")], ["open", false]);
 });
 
 test("which conversation: continue, start again, or stop and say so", async () => {
@@ -74,7 +87,7 @@ test("folder gone, account gone, closed or unknown: a sentence, no command", asy
   make("orphan", { account: "old" });
   make("shut", { want: "closed" });
   for (const [name, words] of [["moved", /not there any more.*\n.*gopilot open moved --folder/], ["orphan", /account "old".*\n.*gopilot move orphan/], ["shut", /is closed/], ["nobody", /no session called/]]) {
-    const done = await plan(name, process.pid, { accounts, limits: fakeLimits(), settings: fakeSettings });
+    const done = await plan(name, process.pid, { ...parts, limits: fakeLimits() });
     assert.equal(done.ok, false, name);
     assert.match(done.text, words);
     assert.equal(isRunning(name), false, `${name}: the lock is given back`);
@@ -83,7 +96,7 @@ test("folder gone, account gone, closed or unknown: a sentence, no command", asy
 
 test("the same conversation never opens twice", async () => {
   make("twice");
-  const [a, b] = await Promise.all([1, 2].map(() => plan("twice", process.pid, { accounts, limits: fakeLimits(), settings: fakeSettings })));
+  const [a, b] = await Promise.all([1, 2].map(() => plan("twice", process.pid, { ...parts, limits: fakeLimits() })));
   assert.deepEqual([a.ok, b.ok].sort(), [false, true]);
   assert.match((a.ok ? b : a).text, /already open in another window/);
   await endedMain(["twice", "0", String(process.pid)]);
@@ -93,15 +106,15 @@ test("the same conversation never opens twice", async () => {
 test("closing it while it starts wins", async () => {
   make("late");
   const settings = { ...fakeSettings, renderSettings: () => { updateSession("late", () => ({ want: "closed" })); return "/s"; } };
-  const done = await plan("late", process.pid, { accounts, limits: fakeLimits(), settings });
+  const done = await plan("late", process.pid, { ...parts, limits: fakeLimits(), settings });
   assert.equal(done.ok, false);
   assert.match(done.text, /closed while it was starting/);
   assert.equal(isRunning("late"), false);
 });
 
-test("the end is told in plain words, and only an exit by the owner closes a session", async () => {
+test("no exit code closes a session, and the end is told in plain words", async () => {
   const started = { startedAt: "2026-01-01T00:00:00.000Z" };
-  for (const [code, want] of [[0, "closed"], [137, "open"], [143, "open"], [1, "open"]]) {
+  for (const [code, want] of [[0, "open"], [137, "open"], [143, "open"], [129, "open"], [1, "open"]]) {
     make(`end-${code}`, started);
     await endedMain([`end-${code}`, String(code)]);
     const rec = getSession(`end-${code}`);
@@ -109,9 +122,38 @@ test("the end is told in plain words, and only an exit by the owner closes a ses
     assert.equal(rec.lastEnd.exit, code);
   }
   const rec = { name: "x", want: "open", startedAt: null };
-  assert.match(endText(rec, 127), /not found on this computer.*\n.*gopilot doctor/);
   assert.match(endText(rec, 1), /before "x" had started/);
   assert.match(endText({ ...rec, ...started }, 137), /memory.*\n.*sessionMemoryMB/);
+});
+
+test("what the login check ignores is also removed for the session", async (t) => {
+  const file = resolve(import.meta.dirname, "../accounts/claude.mjs");
+  if (!existsSync(file)) return t.skip("the accounts part is not here yet");
+  const { LOGIN_OVERRIDES } = await import(pathToFileURL(file).href);
+  assert.deepEqual(LOGIN_OVERRIDES.filter((name) => !REMOVED.includes(name)), []);
+});
+
+test("a window stopped from outside reports it, even when its program ends cleanly", { skip: process.platform === "win32" && "the script runs on Linux and macOS" }, async () => {
+  for (const signal of ["SIGTERM", "SIGHUP"]) {
+    const root = join(home, `stop-${signal}`), ready = join(root, "ready"), log = join(root, "log");
+    mkdirSync(join(root, "scripts"), { recursive: true });
+    mkdirSync(join(root, "bin"), { recursive: true });
+    copyFileSync(resolve(import.meta.dirname, "../../scripts/gopilot-pane.sh"), join(root, "scripts/gopilot-pane.sh"));
+    // Stands for bin/gopilot.mjs: plans a program that takes the signal and ends with 0.
+    const polite = `process.on("${signal}", () => process.exit(0)); require("fs").writeFileSync(${JSON.stringify(ready)}, ""); setTimeout(() => process.exit(9), 20000);`;
+    writeFileSync(join(root, "bin/gopilot.mjs"), `
+      import { appendFileSync } from "node:fs";
+      const [word, , code] = process.argv.slice(2);
+      if (word === "_plan") process.stdout.write(["ok", ${JSON.stringify(root)}, process.execPath, "-e", ${JSON.stringify(polite)}].map((p) => p + "\\0").join(""));
+      else appendFileSync(${JSON.stringify(log)}, code);`);
+    // Its own group, like in a window: both the script and the program get the signal.
+    const child = spawn("bash", [join(root, "scripts/gopilot-pane.sh"), "shop"], { detached: true, stdio: "ignore" });
+    const ended = new Promise((done) => child.on("close", done));
+    for (let i = 0; i < 200 && !existsSync(ready); i += 1) await new Promise((done) => setTimeout(done, 50));
+    process.kill(-child.pid, signal);
+    assert.equal(await ended, 143, signal);
+    assert.equal(readFileSync(log, "utf8"), "143", signal);
+  }
 });
 
 test("the window script passes every word unchanged and reports the end", { skip: process.platform === "win32" && "the script runs on Linux and macOS" }, () => {

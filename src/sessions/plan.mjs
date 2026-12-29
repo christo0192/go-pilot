@@ -1,18 +1,21 @@
 // What scripts/gopilot-pane.sh runs, and what it says when Claude has ended.
 import { closeSync, existsSync, mkdirSync, openSync, readSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { isFolder } from "./folders.mjs";
 import { lockOwner, tryLock, unlock } from "./locks.mjs";
 import { loadPart, needPart } from "./parts.mjs";
 import { stateDir, tmpFor } from "./paths.mjs";
 import { getSession, now, updateSession } from "./store.mjs";
 
-// Anything here would win over the account's own login, or confuse Claude about
-// where it runs (the last three).
+// Everything up to HERDR_ENV would win over the account's own login; it is the
+// list of the login check in src/accounts/claude.mjs, and a test compares them.
+// The rest would confuse Claude about where it runs.
 export const REMOVED = [
-  "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+  "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID",
+  "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
   "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
-  "HERDR_ENV", "CLAUDECODE", "CLAUDE_ENV_FILE",
+  "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE",
+  "HERDR_ENV", "CLAUDE_CONFIG_DIR", "CLAUDECODE", "CLAUDE_ENV_FILE",
 ];
 
 export const runLock = (name) => `run-${name}`;
@@ -58,6 +61,9 @@ export async function preflight(rec, { accounts } = {}) {
   return { ok: true, account, resume: found };
 }
 
+const NO_CLAUDE = "Claude Code was not found on this computer, so the session did not start. Nothing is lost.\nTo see what is missing, run: gopilot doctor";
+const claudeInstalled = () => (process.env.PATH ?? "").split(delimiter).some((folder) => folder && existsSync(join(folder, "claude")));
+
 // The full command for one session. `pid` is the wrapper that will run it.
 export async function plan(name, pid, deps = {}) {
   const rec = getSession(name);
@@ -70,6 +76,7 @@ export async function plan(name, pid, deps = {}) {
     const limits = deps.limits ?? await loadPart("limits");
     // A command that outlived a killed Claude must not go on beside the new one.
     if (limits) await limits.stopScope(`s-${name}`);
+    if (!(deps.claudeInstalled ?? claudeInstalled)()) { unlock(runLock(name), pid); return { ok: false, text: NO_CLAUDE }; }
     const ready = await preflight(rec, deps);
     if (!ready.ok) { unlock(runLock(name), pid); return ready; }
     const settings = deps.settings ?? await needPart("settings");
@@ -113,7 +120,6 @@ export function endText(rec, code) {
   const again = `To open it again, press o in Home, or run: gopilot open ${rec.name}`;
   if (rec.want === "closed") return `"${rec.name}" is closed. Its conversation is kept.\n${again}`;
   if (!rec.startedAt) {
-    if (code === 126 || code === 127) return `Claude Code was not found on this computer, so "${rec.name}" did not start.\nTo see what is missing, run: gopilot doctor`;
     return `Claude closed before "${rec.name}" had started (code ${code}).\nIf Claude asked "Trust this folder?", choose "Yes" next time. Otherwise the reason is in the lines above.\n${again}`;
   }
   if (code === 137) return `"${rec.name}" was stopped by force. The usual reason is that it needed more memory than one session may use.\nThe conversation is kept. The limit is "sessionMemoryMB" in ~/.config/gopilot/config.json\n${again}`;
@@ -125,10 +131,9 @@ export async function endedMain([name, exit, pid]) {
   const code = Number(exit);
   const rec = updateSession(String(name), (r) => {
     const told = r.lastEnd && r.lastEnd.exit === null && r.startedAt && r.lastEnd.at >= r.startedAt;
-    const fields = { lastEnd: { reason: told ? r.lastEnd.reason : "other", exit: code, at: now() } };
-    // Exit code 0 is the owner leaving Claude, also when the end event got lost.
-    if (code === 0 && r.startedAt) Object.assign(fields, { want: "closed", turn: "idle", cutOff: false });
-    return fields;
+    // The exit code never closes a session: when Windows shuts down, Claude may
+    // end cleanly too. Only the owner's own exit (the end event) or close does.
+    return { lastEnd: { reason: told ? r.lastEnd.reason : "other", exit: code, at: now() } };
   });
   if (Number(pid) > 0) unlock(runLock(String(name)), Number(pid));
   if (rec) process.stdout.write(`\n${endText(rec, code)}\n`);

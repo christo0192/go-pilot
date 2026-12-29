@@ -37,6 +37,9 @@ else
   code=1
 fi
 
+# Stopped from outside, however cleanly Claude took it: the session comes back.
+if (( stopped && code == 0 )); then code=143; fi
+
 # A killed Claude leaves the window in its own drawing mode: undo that. Never
 # jump in the window: when Claude did not start, its reason stands just above.
 if (( code > 128 )) && [[ -t 1 ]]; then
