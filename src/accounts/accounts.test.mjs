@@ -4,7 +4,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { PassThrough } from "node:stream";
-import { accountWarnings, changeAccount, daysLeft, ensureFolder, listAccounts, removeFolder, resolveAccount } from "./accounts.mjs";
+import { accountWarnings, changeAccount, daysLeft, ensureFolder, listAccounts as realList, removeFolder, resolveAccount } from "./accounts.mjs";
 import { LOGIN_OVERRIDES, claudeEnv, loginStatus } from "./claude.mjs";
 import { main } from "./cli.mjs";
 import { gopilotPaths } from "./paths.mjs";
@@ -15,6 +15,8 @@ const MAIN_TOKEN = "dummy-token-PLANTED-MAIN";
 const EMAIL = "planted.person@example.invalid";
 const posix = process.platform !== "win32";
 
+// Never asks a real Claude about main.
+const listAccounts = (env, status = () => ({ loggedIn: false })) => realList(env, status);
 const homes = [];
 afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
 
@@ -85,6 +87,14 @@ test("without accounts, main is used with its variable unset", () => {
   mkdirSync(join(env.HOME, ".claude"));
   writeFileSync(join(env.HOME, ".claude", ".credentials.json"), "not opened");
   assert.deepEqual(listAccounts(env).map((a) => [a.name, a.signedIn, a.default]), [["main", true, true]]);
+});
+
+test("main also counts as signed in when only Claude knows it", () => {
+  const env = newHome();
+  mkdirSync(join(env.HOME, ".claude"));
+  writeFileSync(join(env.HOME, ".claude", "settings.json"), "{}");
+  assert.deepEqual(listAccounts(env, () => ({ loggedIn: true })).map((a) => a.name), ["main"]);
+  assert.deepEqual(listAccounts(env), []);
 });
 
 test("add makes a private folder, checks the login, and becomes the default", async () => {

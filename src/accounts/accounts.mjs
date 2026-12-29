@@ -56,12 +56,13 @@ function isAccount(entry) {
 
 export function readList(env = process.env) {
   const { accountsFile } = gopilotPaths(env);
+  const unusable = (what, fix) => Object.assign(problem(`${what} ${fix}`, "ACCOUNT_LIST"), { what, fix });
   let text;
   try {
     text = readFileSync(accountsFile, "utf8");
   } catch (error) {
     if (error.code === "ENOENT") return { v: 1, default: null, accounts: [] };
-    throw problem(`Go-pilot cannot read its account list: ${accountsFile}`, "ACCOUNT_LIST");
+    throw unusable(`Go-pilot may not read its account list: ${accountsFile}.`, "Check that this file belongs to you.");
   }
   try {
     const list = JSON.parse(text);
@@ -69,7 +70,8 @@ export function readList(env = process.env) {
   } catch {
     // JSON's own message quotes the file, so it is not passed on
   }
-  throw problem(`Go-pilot's account list is damaged: ${accountsFile}. Your logins are not affected. Rename that file, then run "gopilot account add <name>" again with the same names.`, "ACCOUNT_LIST");
+  throw unusable(`Go-pilot's account list is damaged: ${accountsFile}.`,
+    'Your logins are not affected. Rename that file, then run "gopilot account add <name>" again with the same names.');
 }
 
 function writeList(list, env) {
@@ -155,13 +157,16 @@ export function sessionsUsing(name, env = process.env) {
   return found;
 }
 
-let macMainSignedIn; // Home asks every few seconds; Claude is asked once
+let mainAnswer; // Home asks every few seconds; Claude is asked once
 
-function mainSignedIn(env) {
-  // Only whether the file exists. On macOS the login is in the Keychain instead.
-  if (existsSync(join(gopilotPaths(env).mainClaude, ".credentials.json"))) return true;
-  if (process.platform !== "darwin") return false;
-  return (macMainSignedIn ??= loginStatus(null, { env }).loggedIn);
+function mainSignedIn(env, status) {
+  const { mainClaude } = gopilotPaths(env);
+  // Only whether the file exists. A login can also sit in the macOS Keychain or
+  // in main's own settings, and only Claude can tell that.
+  if (existsSync(join(mainClaude, ".credentials.json"))) return true;
+  if (process.platform !== "darwin" && !existsSync(join(mainClaude, "settings.json"))) return false;
+  if (status !== loginStatus) return status(null, { env }).loggedIn;
+  return (mainAnswer ??= status(null, { env }).loggedIn);
 }
 
 export function daysLeft(account, now = Date.now()) {
@@ -169,7 +174,7 @@ export function daysLeft(account, now = Date.now()) {
   return Math.ceil((Date.parse(account.addedOn) + YEAR_DAYS * DAY_MS - now) / DAY_MS);
 }
 
-export function listAccounts(env = process.env) {
+export function listAccounts(env = process.env, status = loginStatus) {
   let list = { default: null, accounts: [] };
   try {
     list = readList(env);
@@ -181,7 +186,7 @@ export function listAccounts(env = process.env) {
     name: account.name, kind: account.kind, addedOn: account.addedOn, signedIn: account.addedOn !== null,
     default: account.name === chosen, daysLeft: daysLeft(account),
   }));
-  const signedIn = mainSignedIn(env);
+  const signedIn = mainSignedIn(env, status);
   if (signedIn || list.default === "main" || sessionsUsing("main", env).open.length > 0) {
     accounts.push({ name: "main", kind: "normal", addedOn: null, signedIn, default: chosen === "main", daysLeft: null });
   }

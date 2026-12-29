@@ -26,8 +26,9 @@ const until = async (check, ms = 20000) => {
 };
 const ceilingNow = () => Number(runProgram("systemctl", ["--user", "show", "gopilot.slice", "-p", "MemoryMax", "--value"], { env }).stdout) / 1048576;
 
-// Stands for a build: fills <mb> MB, holds it, then says so.
-const hog = (mb, holdMs) => `${process.execPath} -e "const k=[];for(let i=0;i<${mb};i+=16)k.push(Buffer.alloc(16777216,1));setTimeout(()=>console.log('HOG-DONE'),${holdMs})"`;
+// Stands for a build: fills <mb> MB, holds it, then says HOG DONE. The words are
+// apart in the code because bash repeats the command when it reports a kill.
+const hog = (mb, holdMs) => `${process.execPath} -e "const k=[];for(let i=0;i<${mb};i+=16)k.push(Buffer.alloc(16777216,1));setTimeout(()=>console.log('HOG','DONE'),${holdMs})"`;
 
 function start(unit, script) {
   const [command, ...args] = [...limits.scopeArgs(unit), "bash", "-c", script];
@@ -59,13 +60,13 @@ test("a session limit stops only the big program", { skip }, async () => {
   await session.closed;
   assert.match(session.text, /hog-exit=137/);
   assert.match(session.text, /parent-alive/);
-  assert.doesNotMatch(session.text, /HOG-DONE/);
+  assert.doesNotMatch(session.text, /^HOG DONE$/m);
 });
 
 test("two sessions that are too big together lose one program, not the machine", { skip }, async () => {
   const both = names.map((name) => start(name, `${hog(1200, 6000)}; echo hog-exit=$?; echo parent-alive`));
   await Promise.all(both.map((session) => session.closed));
-  assert.deepEqual(both.map((s) => /HOG-DONE/.test(s.text)).sort(), [false, true]);
+  assert.deepEqual(both.map((s) => /^HOG DONE$/m.test(s.text)).sort(), [false, true]);
   for (const session of both) assert.match(session.text, /parent-alive/);
 });
 

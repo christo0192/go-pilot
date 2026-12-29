@@ -126,7 +126,7 @@ export async function main(argv, {
   }
 
   async function add(name, kind) {
-    const known = name === "main" || listAccounts(env).some((account) => account.name === name);
+    const known = name === "main" || listAccounts(env, claude.loginStatus).some((account) => account.name === name);
     if (known) {
       complain(`There is already an account with that name. To sign in again: gopilot account signin ${name}`);
       return FAILED;
@@ -150,7 +150,7 @@ export async function main(argv, {
 
   function list() {
     readList(env); // a damaged list must not look like "no accounts"
-    const accounts = listAccounts(env);
+    const accounts = listAccounts(env, claude.loginStatus);
     if (accounts.length === 0) {
       say("No account yet. Add one with: gopilot account add work");
       say('("work" is an example; choose any short name, but not your email.)');
