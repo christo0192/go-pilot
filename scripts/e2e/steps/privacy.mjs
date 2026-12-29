@@ -1,7 +1,7 @@
 // P4: every session uses its own account, and no login or address shows up anywhere else.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { HOME, loadState, OUT, REPO, run, saveOut, sh, until, userEnv } from "../lib/base.mjs";
+import { HOME, loadState, OUT, outFile, REPO, run, saveOut, sh, until, userEnv } from "../lib/base.mjs";
 import { calls, callsWith, fingerprint } from "../lib/apilog.mjs";
 import { ask, openPane, press, programs, toPrompt, type } from "../lib/herdr.mjs";
 import { mark } from "../lib/marks.mjs";
@@ -16,6 +16,15 @@ export async function accountsApart() {
   mark("P4", "requests that carried another account's login", wrong.length, "=", 0, "", [...new Set(wrong)].join(" "));
   const wave = sessions.flatMap((s) => callsWith(`MARK-SLOWA${s.i}`).slice(0, 1));
   mark("P4", "different logins in use at the same moment", new Set(wave.map((c) => c.token)).size, "=", 2, "", `${wave.length} requests`);
+  // Claude reads the login from the account's settings file; a command it starts must not get it. The other value of the
+  // same file does arrive, which shows that the question was put the right way.
+  const script = outFile("env.sh"), first = sessions[0];
+  writeFileSync(script, "env > /dev/null; echo \"LOGIN=$(env | grep -c '^CLAUDE_CODE_OAUTH_TOKEN=') SERVER=$(env | grep -c '^ANTHROPIC_BASE_URL=')\"\n");
+  bashTask("env", `bash '${script}'`);
+  type(first.pane, "run MARK-ENV [[DO:env]]");
+  const told = () => calls().find((c) => c.allMarks.includes("MARK-ENV") && c.result)?.result.text;
+  await until(told, 15_000);
+  mark("P4", "a command that Claude starts does not get the login (SERVER=1 is the control)", told()?.match(/LOGIN=\d+ SERVER=\d+/)?.[0] ?? "no result", "=", "LOGIN=0 SERVER=1");
   // Switching: no logout, same conversation.
   const s = sessions[2], other = s.account === "work" ? "second" : "work", r = gopilot("move", s.name, other);
   refreshPanes([s]);
