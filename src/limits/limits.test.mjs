@@ -9,7 +9,7 @@ const WSL_8GB = { totalMB: 7940, availableMB: 7273 };
 
 // Stands for systemctl and systemd-run of one user session. It keeps the
 // ceiling, refuses OOMPolicy when told to, and answers with the kernel's limit.
-function fakeSystemd({ max = null, tasks = 0, usedMB = 0, manager = true, oomPolicy = true, enforces = true, stubborn = false } = {}) {
+function fakeSystemd({ max = null, tasks = 0, countsTasks = true, usedMB = 0, manager = true, oomPolicy = true, enforces = true, stubborn = false } = {}) {
   const state = { max, tasks, usedMB, calls: [], alive: true };
   const done = (stdout = "", status = 0) => ({ status, stdout, stderr: "", missing: false, timedOut: false });
   const run = (command, args) => {
@@ -24,7 +24,7 @@ function fakeSystemd({ max = null, tasks = 0, usedMB = 0, manager = true, oomPol
       return done();
     }
     if (args[1] === "show" && args[2] === "gopilot.slice") {
-      return done(`MemoryMax=${state.max ?? "infinity"}\nMemoryCurrent=${state.usedMB * MB}\nTasksCurrent=${state.tasks || "[not set]"}\n`);
+      return done(`MemoryMax=${state.max ?? "infinity"}\nMemoryCurrent=${state.usedMB * MB}\nTasksCurrent=${(countsTasks && state.tasks) || "[not set]"}\n`);
     }
     if (args[1] === "show") return done(`ActiveState=${state.alive ? "active" : "inactive"}\n`);
     if (args[1] === "stop" && !stubborn) state.alive = false;
@@ -68,6 +68,9 @@ test("the ceiling is not touched while something runs in the slice", () => {
   const { limits, state } = limitsWith({ max: 6000 * MB, tasks: 12, usedMB: 5000 }, { memory: { totalMB: 7940, availableMB: 1500 } });
   assert.equal(limits.ensureSlice().ceilingMB, 6000);
   assert.equal(setCalls(state).length, 0);
+  // the same when systemd does not count programs
+  const uncounted = limitsWith({ max: 6000 * MB, tasks: 12, usedMB: 5000, countsTasks: false }, { memory: { totalMB: 7940, availableMB: 1500 } });
+  assert.equal(uncounted.limits.ensureSlice().ceilingMB, 6000);
 });
 
 test("a slice without a ceiling that is in use never gets one below what it uses", () => {

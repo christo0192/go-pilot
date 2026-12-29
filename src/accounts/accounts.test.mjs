@@ -1,6 +1,6 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -202,8 +202,8 @@ test("a missing or broken token gets a clear next step, and signin finishes it l
   const env = newHome();
   const first = await run(env, ["add", "work"], [{}, paste(env, "work", "two words"), { types: "q" }]);
   assert.equal(first.code, 4);
-  assert.match(first.text, /has not changed yet/);
-  assert.match(first.text, /quotation mark is missing, or the token has a space/);
+  assert.match(first.text, /no new token in the settings file yet/);
+  assert.match(first.text, /quotation mark is missing, or the token has a line break/);
   assert.match(first.text, /To go on later: gopilot account signin work/);
   assert.equal(resolveAccount(undefined, env).name, "main");
   assert.equal(listAccounts(env)[0].signedIn, false);
@@ -216,9 +216,35 @@ test("a missing or broken token gets a clear next step, and signin finishes it l
   assert.equal(resolveAccount(undefined, env).name, "work");
 });
 
+test("renewing accepts a token of the same length and refuses an unsaved file", async () => {
+  const env = newHome();
+  await run(env, ["add", "work"], [paste(env, "work")]);
+  changeAccount("work", { addedOn: "2026-01-01" }, env);
+  assert.equal((await run(env, ["signin", "work"], [{}, { types: "q" }])).code, 4);
+  assert.equal(listAccounts(env)[0].addedOn, "2026-01-01");
+  const file = settingsOf(env, "work");
+  const renew = { does: () => { writeFileSync(file, readFileSync(file, "utf8").replace(TOKEN, TOKEN.toLowerCase())); utimesSync(file, 1, 1); } };
+  assert.equal((await run(env, ["signin", "work"], [renew])).code, 0);
+  assert.notEqual(listAccounts(env)[0].addedOn, "2026-01-01");
+});
+
+test("signin rebuilds a lost folder and asks for a new token", async () => {
+  const env = newHome();
+  await run(env, ["add", "work"], [paste(env, "work")]);
+  rmSync(dirOf(env, "work"), { recursive: true });
+  const stopped = await run(env, ["signin", "work"], [{}, { types: "q" }]);
+  assert.equal(stopped.code, 4);
+  assert.match(stopped.text, /Replace the words PASTE-HERE/);
+  assert.equal(listAccounts(env)[0].signedIn, false);
+  assert.equal((await run(env, ["signin", "work"], [paste(env, "work")])).code, 0);
+  assert.equal(listAccounts(env)[0].signedIn, true);
+});
+
 test("the placeholder alone is never taken for a login", async () => {
   const env = newHome();
-  assert.equal((await run(env, ["add", "work"], [])).code, 4);
+  const file = settingsOf(env, "work");
+  const saveOnly = { does: () => { const text = readFileSync(file, "utf8"); writeFileSync(file, text); utimesSync(file, 1, 1); } };
+  assert.equal((await run(env, ["add", "work"], [saveOnly])).code, 4);
   assert.equal((await run(env, ["signin", "work"], [{}, { types: "q" }])).code, 4);
   assert.equal(listAccounts(env)[0].signedIn, false);
 });

@@ -1,5 +1,5 @@
 [
-  {"file": "src/limits/limits.mjs", "find": "if (ceilingMB === null || slice.tasks === 0) {", "replace": "if (true) {", "test": "src/limits/limits.test.mjs::not touched while something runs"},
+  {"file": "src/limits/limits.mjs", "find": "if (ceilingMB === null || !slice.inUse) {", "replace": "if (true) {", "test": "src/limits/limits.test.mjs::not touched while something runs"},
   {"file": "src/limits/limits.mjs", "find": "const spare = availableMB + usedBySliceMB - 1000;", "replace": "const spare = totalMB;", "test": "src/limits/limits.test.mjs::leaves Linux room"},
   {"file": "src/limits/limits.mjs", "find": "usedMB > 0 ? usedMB + 512 : 0", "replace": "0", "test": "src/limits/limits.test.mjs::never gets one below what it uses"},
   {"file": "src/limits/limits.mjs", "find": "`--unit=${scope.slice(0, -\".scope\".length)}`, `--slice=${SLICE}`,", "replace": "`--unit=${scope.slice(0, -\".scope\".length)}`,", "test": "src/limits/limits.test.mjs::own limit inside the slice"},
@@ -17,7 +17,7 @@
   {"file": "src/accounts/accounts.mjs", "find": "throw problem(error.message, \"NO_ACCOUNT\");", "replace": "throw error;", "test": "src/accounts/accounts.test.mjs::reaches no output"},
   {"file": "src/accounts/claude.mjs", "find": "delete clean.CLAUDE_CONFIG_DIR;", "replace": "", "test": "src/accounts/accounts.test.mjs::without anything that would win"},
   {"file": "src/accounts/claude.mjs", "find": "/^[a-z_.]{1,32}$/.test(method)", "replace": "true", "test": "src/accounts/accounts.test.mjs::reduced to two fields"},
-  {"file": "src/accounts/cli.mjs", "find": "settingsStamp(name, env) === before", "replace": "false", "test": "src/accounts/accounts.test.mjs::placeholder alone"},
+  {"file": "src/accounts/cli.mjs", "find": "same(settingsStamp(name, env))", "replace": "false", "test": "src/accounts/accounts.test.mjs::placeholder alone"},
   {"file": "src/accounts/cli.mjs", "find": "if (inUse.open.length > 0) {", "replace": "if (false) {", "test": "src/accounts/accounts.test.mjs::remove refuses main"},
   {"file": "src/accounts/cli.mjs", "find": "if (!isYes(answer)) {", "replace": "if (false) {", "test": "src/accounts/accounts.test.mjs::remove deletes the login"},
   {"file": "src/accounts/import.mjs", "find": "if (entry.isSymbolicLink()) result.links += 1;", "replace": "if (false) result.links += 1;", "test": "src/accounts/import.test.mjs::links are not followed"},

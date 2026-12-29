@@ -64,6 +64,9 @@ export async function main(argv, {
     const renewing = account.addedOn !== null;
     const file = `${accountDir(name, env)}/settings.json`;
     const before = account.untouched ?? settingsStamp(name, env);
+    // Saving without pasting changes only the time. A token is much longer than
+    // the placeholder, but as long as the token it replaces.
+    const same = (stamp) => (renewing ? stamp === before : stamp?.split("-")[0] === before.split("-")[0]);
 
     say("This login lasts one year. It cannot use the claude.ai connectors (Slack, Gmail, Drive, Notion and so on) or Remote Control. For those, use --normal, which lasts about 30 days.");
     say();
@@ -88,7 +91,7 @@ export async function main(argv, {
       say();
       let trouble;
       if (/^q/i.test(answer ?? "")) trouble = "Stopped.";
-      else if (settingsStamp(name, env) === before) trouble = "The settings file has not changed yet, so there is no new token in it. Did you save it?";
+      else if (same(settingsStamp(name, env))) trouble = "There is no new token in the settings file yet. Did you paste it and save the file?";
       else {
         const status = check(name);
         if (status.loggedIn) {
@@ -97,7 +100,7 @@ export async function main(argv, {
           return finished(name);
         }
         trouble = status.checked
-          ? "Claude finds no login in that file. Usual reasons: a quotation mark is missing, or the token has a space or a line break in it."
+          ? "Claude finds no login in that file. Usual reasons: a quotation mark is missing, or the token has a line break in it."
           : "Claude did not answer in time, so the login could not be checked. Try once more.";
       }
       complain(trouble);
@@ -140,11 +143,12 @@ export async function main(argv, {
     const account = findAccount(name, env);
     if (claudeIsMissing()) return FAILED;
     if (name === "main") return normalLogin(name);
+    const lost = settingsStamp(name, env) === null;
     if (!ensureFolder(name, account.kind, env)) {
       say("Note: your main Claude settings could not be read, so this account starts with Claude's standard settings.");
     }
     if (account.kind === "normal") return normalLogin(name);
-    if (account.addedOn === null && !account.untouched) changeAccount(name, { untouched: settingsStamp(name, env) }, env);
+    if (lost) changeAccount(name, { addedOn: null, untouched: settingsStamp(name, env) }, env); // the token went with the old file
     return yearLogin(name);
   }
 
@@ -183,7 +187,7 @@ export async function main(argv, {
       return FAILED;
     }
     say(`This removes the login and settings of "${name}" from this computer. Your conversations, skills and projects stay.`);
-    if (inUse.closed.length > 0) say(`These closed sessions need another account before you open them again: ${inUse.closed.join(", ")}.`);
+    if (inUse.closed.length > 0) say(`These closed sessions need another account before you open them again: ${inUse.closed.join(", ")}. For each: gopilot move <session> <account>`);
     const answer = await ask(`Remove "${name}"? Type yes or no: `);
     say();
     if (!isYes(answer)) {

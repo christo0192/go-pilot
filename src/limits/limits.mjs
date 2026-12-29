@@ -71,7 +71,11 @@ export function createLimits({
       // systemd writes "no value" as the largest 64-bit number or as words.
       return value === undefined || value.length > 18 ? null : Number(value);
     };
-    return { max: number("MemoryMax"), used: number("MemoryCurrent") ?? 0, tasks: number("TasksCurrent") ?? 0 };
+    const usedMB = Math.ceil((number("MemoryCurrent") ?? 0) / MB);
+    const tasks = number("TasksCurrent");
+    // An ended program can leave file cache behind, so memory alone does not
+    // mean "in use"; it does when systemd does not count the programs.
+    return { max: number("MemoryMax"), usedMB, inUse: tasks === null ? usedMB > 0 : tasks > 0 };
   }
 
   // Starts a tiny program in the slice and asks the kernel which limit it got.
@@ -95,8 +99,8 @@ export function createLimits({
 
     let ceilingMB = slice.max === null ? null : Math.floor(slice.max / MB);
     // Lowering the ceiling under running programs makes the kernel kill them.
-    if (ceilingMB === null || slice.tasks === 0) {
-      const usedMB = slice.tasks > 0 ? Math.ceil(slice.used / MB) : 0;
+    if (ceilingMB === null || !slice.inUse) {
+      const usedMB = slice.inUse ? slice.usedMB : 0;
       ceilingMB = Math.max(ceilingFor(memory(), usedMB), usedMB > 0 ? usedMB + 512 : 0);
       const set = systemctl(["set-property", "--runtime", SLICE, `MemoryMax=${ceilingMB}M`, "MemorySwapMax=0"]);
       if (set.status !== 0) return refuse(NO_CONTROL);
