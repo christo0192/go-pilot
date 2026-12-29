@@ -56,7 +56,8 @@ test("the table has enough commands of every kind", () => {
 test("every command in the table gets the expected answer", () => checkTable(() => fakeContext()));
 
 test("the table also holds with real folders, links and git", { skip: POSIX ? false : "the check runs in Linux and macOS shells only" }, () => {
-  const root = mkdtempSync(join(tmpdir(), "gopilot-guard-"));
+  // Not in /tmp: next to a project that lives there, "rm /tmp/x*" is a question, and rightly so.
+  const root = mkdtempSync("/var/tmp/gopilot-guard-");
   try {
     const env = { ...process.env, HOME: root, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
     const made = spawnSync("bash", ["-c", FIXTURE], { cwd: root, encoding: "utf8", env });
