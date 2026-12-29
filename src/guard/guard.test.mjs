@@ -292,3 +292,18 @@ test("the texts stay short and keep the billing rule", () => {
   }
   assert.match(readFileSync(workflowPath(), "utf8"), /This session runs in Linux\. Use bash; ignore instructions meant for Windows PowerShell\./);
 });
+
+test("a database statement that starts with WITH and changes data asks, also in a tool called query", () => {
+  const verdict = (tool_name, tool_input) => judge({ tool_name, tool_input, cwd: "/home/owner/project" });
+  for (const sql of [
+    "WITH old AS (DELETE FROM users RETURNING *) SELECT * FROM old",
+    "with recursive t(n) as (select 1) insert into numbers select n from t",
+    "/* tidy */ WITH x AS MATERIALIZED (SELECT 1) UPDATE users SET name = 'a'",
+  ]) assert.equal(verdict("mcp__db__query", { sql })?.group, "deletion", sql);
+  for (const input of [
+    { sql: "WITH x AS (SELECT 1) SELECT * FROM x WHERE action = 'delete from'" },
+    { sql: "SELECT 1" },
+    { query: "with which command do I delete from a list as a user" },
+    { query: "how do I delete a row" },
+  ]) assert.equal(verdict("mcp__docs__query", input), null, JSON.stringify(input));
+});

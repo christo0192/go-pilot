@@ -3,6 +3,10 @@ const SQL_CHANGE = /\b(?:drop|truncate|delete\s+from|insert\s+into|update|alter|
 // In the text of an ordinary search ("how to create a table") only a whole statement counts.
 const STATEMENT = /(?:^|;)\s*(?:(?:drop|truncate|alter|create)\s+(?:or\s+replace\s+)?(?:table|database|schema|view|index|function)\s+\S+\s*(?:$|[;(]|as\b|add\b|drop\b|cascade\b)|delete\s+from\s+\S+\s*(?:$|;|where\b)|insert\s+into\s+\S+\s*(?:\(|values\b|select\b)|update\s+\S+\s+set\b|merge\s+into\b)/i;
 const NOT_READING = new Set(["and", "or", "mark", "set", "delete", "remove", "clear"]);
+// "with x as (delete from users returning *) select ..." changes data although it starts like a question.
+const WITH = /^\s*(?:\/\*[^*]*\*\/\s*)?with\s+(?:recursive\s+)?[\w"]+\s*(?:\([^()]*\)\s*)?as\s+(?:(?:not\s+)?materialized\s+)?\(/i;
+const WITH_CHANGE = /\b(?:delete\s+from|insert\s+into|update\s+\S+\s+set|merge\s+into)\b/i;
+const changes = (x) => STATEMENT.test(x) || (WITH.test(x) && WITH_CHANGE.test(x.replace(/'[^']*'/g, "''")));
 
 export function judgeMcp(tool, input, { localServers, readWords, topicWords, allowedTools, queryTools }) {
   const cut = tool.indexOf("__", 5);
@@ -29,5 +33,5 @@ export function judgeMcp(tool, input, { localServers, readWords, topicWords, all
   const reads = !verbs.some((w) => NOT_READING.has(w))
     && (readWords.includes(verbs[0]) || (verbs.length === 2 && ["read", "search", "get", "fetch"].includes(verbs[1])));
   if (!reads) return ask("may change or send something in a connected service, where other people can see it");
-  return texts.some((x) => STATEMENT.test(x)) ? ask("may change or delete data in a database", "deletion") : null;
+  return texts.some(changes) ? ask("may change or delete data in a database", "deletion") : null;
 }
