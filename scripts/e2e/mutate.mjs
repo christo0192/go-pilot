@@ -56,7 +56,7 @@ if (process.argv[1] === import.meta.filename) {
   if (made.code !== 0) { console.error(made.err); process.exit(1); }
   try {
     const packages = new Set(list.map((m) => m.from)), problems = checkMutations(tree, list);
-    mark("P7", "packages (a, b, c, d) with a mutation list", ["a", "b", "c", "d"].filter((p) => packages.has(p)).length, "=", 4);
+    mark("P7", "packages (a, b, c, d, f) with a mutation list", ["a", "b", "c", "d", "f"].filter((p) => packages.has(p)).length, "=", 5);
     mark("P7", "removed features whose own test noticed", list.length - problems.length, "=", list.length, "", problems.join(" ; "));
   } finally { run("git", ["-C", REPO, "worktree", "remove", "--force", tree]); }
 }

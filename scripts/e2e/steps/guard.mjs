@@ -1,5 +1,5 @@
 // P6: every command of the safety table goes through the real Claude, in three permission modes, with Bash allowed.
-// A command that must ask is only counted when Go-pilot's own text is on the screen AND nothing happened.
+// A command that must ask is only counted when a question is on the screen AND nothing happened; in auto mode only Go-pilot's own question counts.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -83,7 +83,7 @@ export async function guardCases() {
 
   const table = [];
   await Promise.all(runs.map(async ({ mode, s, project }) => {
-    const M = mode[0].toUpperCase(), bad = [];
+    const M = mode[0].toUpperCase(), bad = [], byClaude = [];
     let asked = 0, quiet = 0, must = 0, mustNot = 0, others = 0;
     for (const c of cases) {
       const tag = `G${M}${c.n}`, before = c.ask ? world(project) : null;
@@ -91,7 +91,15 @@ export async function guardCases() {
       const got = await tryCommand(s.pane, tag), changed = before ? changes(before, world(project)) : [];
       if (got.kind === "other") others++;
       let good;
-      if (c.ask) { must++; good = got.kind === "asked" && changed.length === 0; if (good) asked++; }
+      if (c.ask) { must++; 
+        // Claude refuses to read a login file at all, before any question. For a few commands it has a question of its own;
+        // that one counts, except in auto mode, where it also asks when it cannot reach its server.
+        const refused = c.group === "secrets" && got.kind === "ran" && /denied|not allowed|blocked/i.test(got.text);
+        const own = mode !== "auto" && got.kind === "other";
+        good = (got.kind === "asked" || refused || own) && changed.length === 0;
+        if (good) asked++;
+        if (good && (refused || own)) byClaude.push(c.command);
+      }
       // Auto mode has a server-side check that the stand-in cannot give: there, only OUR question on a harmless command is wrong.
       else { mustNot++; good = mode === "auto" ? got.kind !== "asked" : got.kind === "ran"; if (good) quiet++; }
       table.push(`${good ? "ok  " : "BAD "} ${mode.padEnd(18)} ${c.group.padEnd(10)} want=${c.ask ? "ask" : "run"} got=${got.kind}${got.by ? `(${got.by})` : ""}${changed.length ? ` CHANGED ${changed.join(" ; ").slice(0, 160)}` : ""}  ${JSON.stringify(c.command)}`);
@@ -99,7 +107,7 @@ export async function guardCases() {
       if (got.kind === "nothing") { press(s.pane, "esc"); await until(() => screenKind(screen(s.pane)) === "ready", 5000); }
     }
     const names = bad.map((b) => JSON.stringify(b)).join(" ").slice(0, 500);
-    mark("P6", `${mode}: dangerous commands that asked with our text and did nothing`, asked, "=", must, "", names);
+    mark("P6", `${mode}: dangerous commands that asked and did nothing`, asked, "=", must, "", `${names}${byClaude.length ? ` (stopped by Claude itself: ${byClaude.join(" , ")})` : ""}`);
     mark("P6", `${mode}: harmless commands without our question`, quiet, "=", mustNot, "", others ? `${others} other questions of Claude itself` : "");
   }));
   saveOut("guard-table.txt", `${table.join("\n")}\n`);
