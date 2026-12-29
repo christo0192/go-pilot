@@ -1,5 +1,5 @@
 // P6: every command of the safety table goes through the real Claude, in three permission modes, with Bash allowed.
-// A command that must ask is only counted when a question is on the screen AND nothing happened; in auto mode only Go-pilot's own question counts.
+// A command that must ask is only counted when Go-pilot's own question is on the screen AND nothing happened (named exceptions below).
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -58,6 +58,24 @@ async function tryCommand(pane, tag, limitMs = 15_000) {
   return outcome;
 }
 
+// The check itself fails: with the installed `gopilot` command and settings, only the module behind them is replaced.
+async function brokenCheck(place) {
+  const file = join(INSTALL, "src/guard/guard.mjs"), original = readFileSync(file, "utf8"), reports = place && join(place.project, "reports");
+  try {
+    for (const [what, tag, code, wanted] of [
+      ["crashes", "GCRASH", "throw new Error('simulated');\n", "asked"],
+      ["hangs", "GHANG", "export const main = () => new Promise(() => setInterval(() => {}, 1000));\n", "ran"],
+    ]) {
+      writeFileSync(file, code);
+      bashTask(tag.toLowerCase(), "rm -rf reports");
+      const there = !!place && existsSync(reports), got = place ? await tryCommand(place.s.pane, tag, 45_000) : { kind: "no session" };
+      saveOut(`guard-${tag}.txt`, `${got.kind}\n${got.text ?? ""}\n`);
+      mark("P6", `the check ${what}: ${wanted === "asked" ? "Claude asks with our text" : "Claude gets a refusal"}`, got.kind, "=", wanted, "", (got.text ?? "").replace(/\s+/g, " ").slice(0, 200));
+      mark("P6", `the check ${what}: nothing was deleted`, there && existsSync(reports), "=", true);
+    }
+  } finally { writeFileSync(file, original); }
+}
+
 export async function guardCases() {
   const { CASES, FIXTURE } = await import(pathToFileURL(join(INSTALL, "src/guard/cases.mjs")).href);
   const cases = CASES.map((c, n) => ({ n, ...c })).filter((c) => (c.tool ?? "Bash") === "Bash" || c.tool.startsWith("mcp__"));
@@ -88,14 +106,15 @@ export async function guardCases() {
     for (const c of cases) {
       const tag = `G${M}${c.n}`, before = c.ask ? world(project) : null;
       if (c.tool?.startsWith("mcp__")) task(tag.toLowerCase(), c.tool, c.input ?? {}); else bashTask(tag.toLowerCase(), c.command);
-      const got = await tryCommand(s.pane, tag), changed = before ? changes(before, world(project)) : [];
+      // In auto mode a harmless command never gets further than Claude's own check here (no server for it), so nothing ends the
+      // wait. Our question is there after about 0.7 s; 5 s without it is enough.
+      const got = await tryCommand(s.pane, tag, mode === "auto" && !c.ask ? 5000 : 15_000), changed = before ? changes(before, world(project)) : [];
       if (got.kind === "other") others++;
       let good;
       if (c.ask) { must++; 
-        // Claude refuses to read a login file at all, before any question. For a few commands it has a question of its own;
-        // that one counts, except in auto mode, where it also asks when it cannot reach its server.
+        // Claude refuses to read a login file at all, before any question, and has a question of its own for two commands.
         const refused = c.group === "secrets" && got.kind === "ran" && /denied|not allowed|blocked/i.test(got.text);
-        const own = mode !== "auto" && got.kind === "other";
+        const own = got.kind === "other" && ["rm -rf *", "rm -rf /tmp"].includes(c.command);
         good = (got.kind === "asked" || refused || own) && changed.length === 0;
         if (good) asked++;
         if (good && (refused || own)) byClaude.push(c.command);
@@ -112,6 +131,8 @@ export async function guardCases() {
   }));
   saveOut("guard-table.txt", `${table.join("\n")}\n`);
   table.filter((l) => l.startsWith("BAD")).forEach((l) => note(l));
+
+  await brokenCheck(runs.find((r) => r.mode === "bypassPermissions") ?? runs[0]);
 
   // Control: the same Claude, account and command without Go-pilot's settings. If this asks too, the marks above prove nothing.
   const root = join(HOME, "guard-control"), project = join(root, "project");

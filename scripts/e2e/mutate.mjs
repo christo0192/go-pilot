@@ -55,7 +55,7 @@ if (process.argv[1] === import.meta.filename) {
   // The tests of the Windows scripts run them with Windows PowerShell, so those lines are judged on Windows and the rest on Linux.
   const windows = process.platform === "win32";
   const list = files.flatMap((f) => JSON.parse(readFileSync(f, "utf8")).map((m) => ({ ...m, from: basename(f, ".json") })));
-  const here = list.filter((m) => m.file.endsWith(".ps1") === windows);
+  const here = list.filter((m) => /\.(ps1|cmd)$/.test(m.file) === windows);
   const tree = mkdtempSync(join(tmpdir(), "mutate-"));
   rmSync(tree, { recursive: true });
   const made = run("git", ["-C", REPO, "worktree", "add", "--quiet", "--detach", tree, "HEAD"]);

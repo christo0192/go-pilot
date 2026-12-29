@@ -11,7 +11,7 @@ export const addressFor = (account) => `planted.${digest(`mail:${account}`).slic
 
 // Every regular file under the roots, except inside `allowed`, that contains one of the words. Names the word's label, not the word.
 export function searchFiles(roots, words, allowed = [], skip = () => false) {
-  const hits = [], counts = { files: 0, unreadable: 0 }, needles = words.map(({ label, text }) => ({ label, bytes: Buffer.from(text) }));
+  const hits = [], around = [], counts = { files: 0, unreadable: 0 }, needles = words.map(({ label, text }) => ({ label, bytes: Buffer.from(text) }));
   const inside = (path) => allowed.some((dir) => path === dir || path.startsWith(dir + sep));
   const visit = (path) => {
     if (inside(path) || skip(path)) return;
@@ -20,10 +20,17 @@ export function searchFiles(roots, words, allowed = [], skip = () => false) {
     if (!info.isFile() || info.size > 400 << 20) return;
     let data; try { data = readFileSync(path); } catch { counts.unreadable++; return; }
     counts.files++;
-    for (const n of needles) if (data.includes(n.bytes)) hits.push(`${n.label} in ${path}`);
+    for (const n of needles) {
+      const at = data.indexOf(n.bytes);
+      if (at < 0) continue;
+      hits.push(`${n.label} in ${path}`);
+      let text = data.subarray(Math.max(0, at - 300), at + 200).toString("utf8");
+      for (const w of words) text = text.replaceAll(w.text, `<${w.label}>`);
+      around.push(`${path}\n    ${text.replace(/\s+/g, " ")}`);
+    }
   };
   roots.filter((r) => existsSync(r)).forEach(visit);
-  return { hits, ...counts };
+  return { hits, around, ...counts };
 }
 
 // Names, sizes and content of a folder as one list; two equal lists mean byte-identical folders.
