@@ -310,10 +310,12 @@ class Walk {
     // Go-pilot's own "check" and "drive" run a command, one word of theirs as a whole
     // command line. What the other words of auto.mjs get is text, not code.
     const own = name === "node" ? afterOptions(words, "") : -1;
-    if (own >= 0 && /(^|\/)auto\.mjs$/.test(words[own] ?? "")) {
-      const word = words[own + 1], dashes = words.indexOf("--", own);
+    const loads = words.slice(0, Math.max(own, 0)).some((w) => /^(?:-[a-zA-Z]*[epr]|--(?:eval|print|require|import|loader|experimental-loader))(?:$|=)/.test(w));
+    if (own >= 0 && !loads && /(^|\/)auto\.mjs$/.test(words[own] ?? "")) {
+      const word = words[own + 1], dashes = words.indexOf("--", own), first = own + 2;
       if (word === "check" || word === "drive") {
-        const at = dashes >= 0 ? dashes + 1 : word === "check" && words[own + 2] !== "--drop" ? own + 2 : words.length;
+        const at = word === "drive" ? (dashes < 0 ? words.length : dashes + 1)
+          : words[first] === "--drop" ? words.length : first + (words[first] === "--" ? 1 : 0);
         return at === words.length - 1 ? shell(rest[at]) : again(rest.slice(at));
       }
       if (AUTO_TEXT.has(word)) return null;

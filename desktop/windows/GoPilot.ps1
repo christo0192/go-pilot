@@ -141,7 +141,8 @@ try {
         }
         'Rollback' {
             $code = Invoke-GoPilotWsl -Arguments @('bash', "$($Config.repoLinuxPath)/scripts/gopilot-update.sh", '--rollback') -IgnoreExitCode
-            if ($code -eq 0) {
+            # 22: the older version is active, only one of its downloads did not work.
+            if ($code -in 0, 22) {
                 if ($Config.autoUpdate) {
                     Set-Content -Encoding UTF8 $PauseMarker @(
                         'Rollback switched automatic updates off. "Update Go-pilot" switches them on again.'
@@ -152,7 +153,7 @@ try {
                 Sync-InstalledAssets
             }
             if (-not $Silent) {
-                $message = if ($code -eq 0) { 'Go-pilot is back on the previous version. Automatic updates are off until you choose "Update Go-pilot".' } else { "Rollback stopped with exit code $code. See $LogPath" }
+                $message = if ($code -eq 0) { 'Go-pilot is back on the previous version. Automatic updates are off until you choose "Update Go-pilot".' } elseif ($code -eq 22) { "Go-pilot is back on the previous version, but one of its downloads did not work. Automatic updates are off. If something is missing, check the internet connection and choose `"Update Go-pilot`". See $LogPath" } else { "Rollback stopped with exit code $code. See $LogPath" }
                 Add-Type -AssemblyName PresentationFramework
                 [System.Windows.MessageBox]::Show($message, 'Go-pilot rollback') | Out-Null
             }
