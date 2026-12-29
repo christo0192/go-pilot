@@ -218,7 +218,9 @@ export async function main() {
     });
     const question = async (text) => {
       const lines = createInterface({ input: process.stdin, output: out });
-      try { return (await lines.question(text)).trim(); } finally { lines.close(); }
+      // Ctrl+C goes back to Home. It must not end Home.
+      const back = new Promise((done) => { lines.on("SIGINT", () => done("")).on("close", () => done("")); });
+      try { return (await Promise.race([lines.question(text).catch(() => ""), back])).trim(); } finally { lines.close(); }
     };
     if (what === "import") { await child(["import"]); await question("\nPress Enter to go back to Home. "); return; }
     for (;;) {
@@ -235,7 +237,14 @@ export async function main() {
 
   const onData = (chunk) => { home.input(chunk).catch((err) => { state.message = `That did not work: ${err.message}`; }).finally(draw); draw(); };
 
+  process.on("SIGINT", () => {}); // meant for the program that Home has started
+  if (screen) {
+    if (!dumb) out.write("\x1b[2J");
+    state.message = "Checking your accounts...";
+    draw();
+  }
   await readAccounts();
+  state.message = "";
   if (!limits) fixedNotes.push("The memory part is missing. Run the Go-pilot setup again.");
   else {
     try {
@@ -264,7 +273,6 @@ export async function main() {
   process.stdin.setRawMode(true);
   process.stdin.on("data", onData).on("end", () => finish(0));
   process.stdin.resume();
-  if (!dumb) out.write("\x1b[2J");
   draw();
   return new Promise(() => {}); // until the owner leaves
 }

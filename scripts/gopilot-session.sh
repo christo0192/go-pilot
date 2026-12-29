@@ -198,7 +198,8 @@ ensure_home() (
 # Runs inside the Home window. Home ends with 0 only when the owner leaves it; it
 # comes back after a crash and after an update of Go-pilot.
 home_screen() {
-  until node "$ROOT/bin/gopilot.mjs" home; do sleep 1; done
+  trap : INT # Ctrl+C ends what Home has started, not Home
+  until node "$ROOT/bin/gopilot.mjs" home; do sleep 1 || true; done
 }
 
 open_pi() {
