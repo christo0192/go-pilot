@@ -1,13 +1,14 @@
-// gopilot _event <start|prompt|stop|notify|end>, called by Claude's hooks.
+// gopilot _event <start|prompt|stop|notify|tool|end>, called by Claude's hooks.
 //
 // These words never change meaning: a running session keeps the settings file it
 // was started with, also after an update. Whatever arrives here, the exit code is
 // 0 and nothing is printed. Exit code 2 would block the owner's message.
 import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { answered, asked, helpersOnly, nobodyAsks } from "./asking.mjs";
 import { hooksLog, stateDir } from "./paths.mjs";
 import { CONVERSATION, NAME, now, updateSession } from "./store.mjs";
 
-const WORDS = new Set(["start", "prompt", "stop", "notify", "end"]);
+const WORDS = new Set(["start", "prompt", "stop", "notify", "tool", "end"]);
 
 // The first line makes the kernel stop commands before Claude when memory runs
 // out. The second lets the Herdr skill work, while Claude does not see it.
@@ -52,26 +53,32 @@ export function applyEvent(rec, word, input) {
       if (other) fields.turns = 0;
       // Claude also reports a start after it shortened a long conversation, which
       // happens in the middle of its work.
-      if (input.source !== "compact") fields.turn = "idle";
+      if (input.source !== "compact") Object.assign(fields, nobodyAsks("idle"));
       if (input.source === "clear") fields.cutOff = false;
       return fields;
     }
     case "prompt":
-      // A changed id here means the start event got lost.
-      return { conversation: id, turn: "busy", turns: (other ? 0 : rec.turns) + 1, cutOff: false };
+      // A changed id here means the start event got lost. Claude also sends itself
+      // a message when a helper in the background is done.
+      return {
+        conversation: id, turns: (other ? 0 : rec.turns) + 1, cutOff: false,
+        ...(!other && String(input.prompt).startsWith("<task-notification>") ? helpersOnly(rec, "busy") : nobodyAsks("busy")),
+      };
     case "stop":
-      return other || rec.turn === "idle" ? null : { turn: "idle" };
+      if (other || rec.turn === "idle") return null;
+      return input.hook_event_name === "Stop" ? helpersOnly(rec, "idle") : nobodyAsks("idle");
     case "notify":
-      // Two hooks send this word: PermissionRequest, which has no notification
-      // type and comes at once, and Notification, which comes seconds later.
       if (other) return null;
-      return input.notification_type === undefined || input.notification_type === "permission_prompt" ? { turn: "asking" } : null;
+      return input.notification_type === undefined || input.notification_type === "permission_prompt" ? asked(rec, input) : null;
+    case "tool":
+      // A tool has run, or a helper has ended: who did that waits no longer.
+      return other ? null : answered(rec, input.agent_id);
     case "end": {
       // "/clear" and "/resume" end one conversation and go on with the next.
       if (input.reason === "clear" || input.reason === "resume") return null;
       const reason = /^[a-z_]{1,40}$/.test(input.reason) ? input.reason : "other";
       const fields = { lastEnd: { reason, exit: null, at: now() } };
-      if (reason === "prompt_input_exit") Object.assign(fields, { want: "closed", turn: "idle", cutOff: false });
+      if (reason === "prompt_input_exit") Object.assign(fields, { want: "closed", ...nobodyAsks("idle"), cutOff: false });
       return fields;
     }
     default:

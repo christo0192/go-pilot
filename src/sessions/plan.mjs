@@ -1,4 +1,5 @@
 // What scripts/gopilot-pane.sh runs, and what it says when Claude has ended.
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readSync, readdirSync } from "node:fs";
 import { delimiter, join } from "node:path";
@@ -21,6 +22,16 @@ export const REMOVED = [
 
 export const runLock = (name) => `run-${name}`;
 export const isRunning = (name) => lockOwner(runLock(name)) !== null;
+
+// The window's script holds the lock and lives on for a moment after Claude, to
+// report the end. False then; true while Claude runs or is being started.
+export function atWork(name, pid = lockOwner(runLock(name))?.pid) {
+  if (!pid) return false;
+  let list;
+  try { list = execFileSync("ps", ["-A", "-ww", "-o", "ppid=,args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }); } catch { return true; }
+  return list.split("\n").some((line) => line.includes(` _plan ${name} ${pid}`)
+    || (Number.parseInt(line, 10) === pid && line.includes(` --name ${name} `)));
+}
 
 // Conversations can be very large, so stop reading at the first message.
 function holdsMessage(file) {

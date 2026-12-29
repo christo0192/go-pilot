@@ -57,12 +57,7 @@ test("damaged files are reported and never change the others", () => {
   assert.equal(readFileSync(join(sessionsDir(), "half.json"), "utf8"), bad["half.json"]);
 });
 
-test("setTurn is safe for the guard to call with anything", () => {
-  assert.equal(store.setTurn("count", "asking"), true);
-  assert.equal(store.getSession("count").turn, "asking");
-  assert.equal(store.setTurn("count", "nonsense"), false);
-  assert.equal(store.setTurn("nobody", "busy"), false);
-  assert.equal(store.setTurn(undefined, "busy"), false);
-  assert.equal(store.setTurn("../../etc/passwd", "busy"), false);
+test("changing a session that does not exist does nothing", () => {
+  for (const name of ["nobody", undefined, "../../etc/passwd"]) assert.equal(store.updateSession(name, () => ({ turn: "busy" })), null);
   assert.ok(!readdirSync(sessionsDir()).some((f) => f.endsWith(".tmp")), "no temporary files stay behind");
 });

@@ -18,7 +18,8 @@ mkdirSync(project, { recursive: true });
 // Stands for Herdr and for scripts/gopilot-pane.sh: typing the command "starts"
 // Claude, unless the test says that the window stays silent.
 function world({ silent = false, startsAfter = 0, names } = {}) {
-  const alive = new Set(), typed = [], closed = [], focused = [], spaces = new Map();
+  // ending: Claude is gone, but its window script still reports the end.
+  const alive = new Set(), ending = new Set(), typed = [], closed = [], focused = [], spaces = new Map();
   let next = 0;
   const herdr = {
     ensureServer() {}, workspaces: () => [...spaces].map(([workspace_id, s]) => ({ workspace_id, label: s.label })),
@@ -39,8 +40,8 @@ function world({ silent = false, startsAfter = 0, names } = {}) {
     focus: (w) => { focused.push(w); return true; }, closeWorkspace: (w) => { closed.push(w); return spaces.delete(w); },
   };
   const limits = fakeLimits();
-  const actions = createActions({ herdr, accounts: fakeAccounts(home, names), limits, isRunning: (name) => alive.has(name), wait: { appear: 400, stop: 200, start: 600, settle: 300 } });
-  return { actions, alive, typed, closed, focused, spaces, limits };
+  const actions = createActions({ herdr, accounts: fakeAccounts(home, names), limits, isRunning: (name) => alive.has(name), atWork: (name) => !ending.has(name), wait: { appear: 400, stop: 200, start: 600, settle: 300, end: 300 } });
+  return { actions, alive, ending, typed, closed, focused, spaces, limits };
 }
 const closeAll = async () => { const { readAll } = await import("./store.mjs"); for (const rec of readAll().sessions) updateSession(rec.name, () => ({ want: "closed" })); };
 
@@ -90,6 +91,33 @@ test("open uses the old window when it is free, and replaces a dead one", async 
   await w.actions.open("two");
   assert.ok(w.spaces.has("w9"));
   assert.notEqual(getSession("two").pane, "w9:p1");
+});
+
+test("open and restore bring back a session whose Claude was killed a moment ago", async () => {
+  for (const back of ["open", "restore"]) {
+    await closeAll();
+    const names = ["k1", "k2", "k3", "k4"].map((n) => `${n}-${back}`), w = world();
+    for (const name of names) { createSession({ name, project, account: "work" }); w.alive.add(name); w.ending.add(name); }
+    setTimeout(() => { for (const name of names) { w.alive.delete(name); w.ending.delete(name); } }, 150);
+    const start = Date.now();
+    const done = back === "open" ? await w.actions.open(names[0]) : await w.actions.restore();
+    assert.equal(done.code, 0);
+    assert.equal(w.typed.length, back === "open" ? 1 : 4, `${back}: started again`);
+    if (back === "restore") assert.ok(Date.now() - start < 1500, "all at the same time, not one after the other");
+  }
+});
+
+test("a session that is really open answers at once; one that never ends is left alone", async () => {
+  await closeAll();
+  createSession({ name: "busy-one", project, account: "work" });
+  const w = world();
+  w.alive.add("busy-one");
+  const start = Date.now();
+  assert.match((await w.actions.open("busy-one")).text, /already open/);
+  assert.ok(Date.now() - start < 200, "no waiting");
+  w.ending.add("busy-one");
+  assert.match((await w.actions.open("busy-one")).text, /already open/);
+  assert.equal(w.typed.length, 0, "never a second copy");
 });
 
 test("a window that is just becoming free is used again, not doubled", async () => {

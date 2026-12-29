@@ -8,7 +8,7 @@ import { createHerdr } from "./herdr.mjs";
 import { lockOwner, withLock } from "./locks.mjs";
 import { loadPart, needPart } from "./parts.mjs";
 import { ROOT, tmpFor } from "./paths.mjs";
-import { isRunning, preflight, runLock } from "./plan.mjs";
+import { atWork, isRunning, preflight, runLock } from "./plan.mjs";
 import { describe } from "./status.mjs";
 import { createSession, getSession, readAll, updateSession } from "./store.mjs";
 
@@ -25,8 +25,18 @@ export function createActions(deps = {}) {
   const herdr = deps.herdr ?? createHerdr();
   const accountsPart = async () => deps.accounts ?? needPart("accounts");
   const limitsPart = async () => deps.limits ?? loadPart("limits");
-  const wait = { appear: 20_000, stop: 8_000, start: 40_000, settle: 2_000, ...deps.wait };
+  const wait = { appear: 20_000, stop: 8_000, start: 40_000, settle: 2_000, end: 2_000, ...deps.wait };
   const running = deps.isRunning ?? isRunning;
+  const working = deps.atWork ?? atWork;
+
+  // Like running(), but waits for a window that is only reporting the end of its
+  // Claude: that session is about to be free, and must be started again.
+  async function stillOpen(name) {
+    for (const until = Date.now() + wait.end; running(name); await sleep(100)) {
+      if (working(name) || Date.now() >= until) return true;
+    }
+    return false;
+  }
 
   function show(name) {
     const workspace = herdr.workspaceOf(getSession(name)?.pane);
@@ -57,7 +67,7 @@ export function createActions(deps = {}) {
   // Starts Claude for one record in its window. Two calls at once start it once.
   async function launch(name) {
     return withLock(`launch-${name}`, async () => {
-      if (running(name)) return { status: "running" };
+      if (await stillOpen(name)) return { status: "running" };
       const rec = getSession(name);
       if (!rec) return { status: "failed", text: `"${name}" cannot be read` };
       if (rec.want !== "open") return { status: "failed", text: `"${name}" was closed` };
@@ -147,7 +157,7 @@ export function createActions(deps = {}) {
         project = toFolder(folder);
         if (!project || !isFolder(project)) return result(4, `This folder was not found: ${project ?? folder}`);
       }
-      if (running(name)) {
+      if (await stillOpen(name)) {
         return project === rec.project
           ? opened(name, `"${name}" is already open.`)
           : result(1, `"${name}" is open in its old folder. Close it first: gopilot close ${name}`);
@@ -197,7 +207,7 @@ export function createActions(deps = {}) {
         const rows = await Promise.all(sessions.filter((rec) => rec.want === "open").map(async (rec) => {
           let done;
           try {
-            done = running(rec.name) ? { status: "running" } : await launch(rec.name);
+            done = await launch(rec.name);
             if (done.status === "launched") done = await untilStarted(rec.name);
           } catch (err) { done = { status: "failed", text: err.message }; }
           return { name: rec.name, result: done.status, text: done.text ?? "", pane: getSession(rec.name)?.pane ?? null, conversation: rec.conversation, account: rec.account };

@@ -8,7 +8,7 @@ import { fakeAccounts, fakeLimits, fakeSettings, ownHome } from "./testing.mjs";
 
 const home = ownHome();
 const { createSession, getSession, updateSession } = await import("./store.mjs");
-const { endText, endedMain, hasConversation, isRunning, plan, REMOVED } = await import("./plan.mjs");
+const { atWork, endText, endedMain, hasConversation, isRunning, plan, REMOVED } = await import("./plan.mjs");
 const { tmpFor } = await import("./paths.mjs");
 const accounts = fakeAccounts(home);
 const parts = { accounts, settings: fakeSettings, claudeInstalled: () => true };
@@ -168,6 +168,22 @@ test("a window stopped from outside reports it, even when its program ends clean
     assert.equal(await ended, 143, signal);
     assert.equal(readFileSync(log, "utf8"), "143", signal);
   }
+});
+
+test("the window script with its program is at work, without it is not", { skip: process.platform === "win32" && "sessions run on Linux and macOS" }, async () => {
+  // Stands for scripts/gopilot-pane.sh: a shell that runs one program and then lives on.
+  const child = spawn("bash", ["-c", 'sleep 1; node -e "setTimeout(() => {}, 1500)" -- --name shop --settings x; exec 3>&1; read -r _ || true; sleep 5'], { stdio: ["pipe", "ignore", "ignore"] });
+  const seen = async (name, wanted) => {
+    for (let i = 0; i < 60; i += 1) { if (atWork(name, child.pid) === wanted) return true; await new Promise((done) => setTimeout(done, 50)); }
+    return false;
+  };
+  try {
+    assert.equal(atWork("shop", child.pid), false, "nothing of the session runs yet");
+    assert.ok(await seen("shop", true));
+    assert.equal(atWork("sho", child.pid), false, "only the whole name counts");
+    assert.ok(await seen("shop", false), "the program is gone, the shell is not");
+    assert.equal(child.exitCode, null);
+  } finally { child.kill("SIGKILL"); }
 });
 
 test("the window script passes every word unchanged and reports the end", { skip: process.platform === "win32" && "the script runs on Linux and macOS" }, () => {

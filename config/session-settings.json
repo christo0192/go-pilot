@@ -14,6 +14,9 @@
     "Interrupt": [{ "hooks": [{ "type": "command", "timeout": 10, "command": "\"$HOME/.local/bin/gopilot\" _event stop 2>/dev/null || true" }] }],
     "PermissionRequest": [{ "hooks": [{ "type": "command", "timeout": 10, "command": "\"$HOME/.local/bin/gopilot\" _event notify 2>/dev/null || true" }] }],
     "Notification": [{ "matcher": "permission_prompt", "hooks": [{ "type": "command", "timeout": 10, "command": "\"$HOME/.local/bin/gopilot\" _event notify 2>/dev/null || true" }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "timeout": 10, "command": "grep -qs '\"turn\":\"asking\"' \"${XDG_STATE_HOME:-$HOME/.local/state}/gopilot/sessions/$GOPILOT_SESSION.json\" && \"$HOME/.local/bin/gopilot\" _event tool 2>/dev/null || true" }] }],
+    "PostToolUseFailure": [{ "hooks": [{ "type": "command", "timeout": 10, "command": "grep -qs '\"turn\":\"asking\"' \"${XDG_STATE_HOME:-$HOME/.local/state}/gopilot/sessions/$GOPILOT_SESSION.json\" && \"$HOME/.local/bin/gopilot\" _event tool 2>/dev/null || true" }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "timeout": 10, "command": "grep -qs '\"turn\":\"asking\"' \"${XDG_STATE_HOME:-$HOME/.local/state}/gopilot/sessions/$GOPILOT_SESSION.json\" && \"$HOME/.local/bin/gopilot\" _event tool 2>/dev/null || true" }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "timeout": 10, "command": "\"$HOME/.local/bin/gopilot\" _event end 2>/dev/null || true" }] }],
     "PreToolUse": [
       {

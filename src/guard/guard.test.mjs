@@ -315,6 +315,7 @@ test("a missing or broken session record never disturbs the check", () => {
 const EVENTS = {
   SessionStart: "start", UserPromptSubmit: "prompt", Stop: "stop", StopFailure: "stop", Interrupt: "stop",
   PermissionRequest: "notify", Notification: "notify", SessionEnd: "end",
+  PostToolUse: "tool", PostToolUseFailure: "tool", SubagentStop: "tool",
 };
 
 test("the rendered settings hold exactly the agreed hook commands", () => {
@@ -329,7 +330,10 @@ test("the rendered settings hold exactly the agreed hook commands", () => {
     assert.deepEqual(Object.keys(settings.hooks).sort(), [...Object.keys(EVENTS), "PreToolUse"].sort());
     for (const [event, word] of Object.entries(EVENTS)) {
       assert.equal(settings.hooks[event].length, 1);
-      assert.equal(settings.hooks[event][0].hooks[0].command, `"$HOME/.local/bin/gopilot" _event ${word} 2>/dev/null || true`);
+      const { command } = settings.hooks[event][0].hooks[0], call = `"$HOME/.local/bin/gopilot" _event ${word} 2>/dev/null || true`;
+      // These run after every tool, so the shell looks first whether anybody asks.
+      if (word === "tool") assert.ok(command.startsWith("grep -qs ") && command.endsWith(` && ${call}`), command);
+      else assert.equal(command, call);
     }
     assert.equal(settings.hooks.Notification[0].matcher, "permission_prompt");
     const guard = settings.hooks.PreToolUse[0];
