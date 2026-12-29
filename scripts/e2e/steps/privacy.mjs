@@ -1,11 +1,11 @@
 // P4: every session uses its own account, and no login or address shows up anywhere else.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { HOME, loadState, OUT, REPO, run, saveOut, sh, userEnv } from "../lib/base.mjs";
+import { HOME, loadState, OUT, REPO, run, saveOut, sh, until, userEnv } from "../lib/base.mjs";
 import { calls, callsWith, fingerprint } from "../lib/apilog.mjs";
-import { ask, openPane, toPrompt, type } from "../lib/herdr.mjs";
+import { ask, openPane, press, programs, toPrompt, type } from "../lib/herdr.mjs";
 import { mark } from "../lib/marks.mjs";
-import { accountDir, claudeOf, gopilot, INSTALL, loginEnv, record, refreshPanes } from "../lib/product.mjs";
+import { accountDir, bashTask, claudeOf, gopilot, INSTALL, loginEnv, record, refreshPanes } from "../lib/product.mjs";
 import { addressFor, searchFiles, tokenFor } from "../lib/secrets.mjs";
 
 export async function accountsApart() {
@@ -39,10 +39,26 @@ async function plainClaude() {
   writeFileSync(join(dir, "settings.json"), JSON.stringify({ env: loginEnv("plain"), permissions: { defaultMode: "default" } }), { mode: 0o600 });
   writeFileSync(join(dir, ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: addressFor("plain"), organizationName: addressFor("plain") } }), { mode: 0o600 });
   const pane = openPane(project, "plain");
-  type(pane, `env -u HERDR_ENV -u GOPILOT_SESSION CLAUDE_CONFIG_DIR='${dir}' claude`);
-  const ready = await toPrompt(pane, "plain"), answered = ready.ok && (await ask({ pane }, "MARK-PLAIN")) !== null;
-  const found = searchFiles([join(dir, "projects")], [{ label: "address", text: addressFor("plain") }]);
-  mark("P4", "control: Claude without Go-pilot writes the address into its own conversation files", answered && found.hits.length > 0, "=", true, "", `answered: ${answered}, files: ${found.files}`);
+  const start = (more = "") => type(pane, `env -u HERDR_ENV -u GOPILOT_SESSION CLAUDE_CONFIG_DIR='${dir}' claude ${more}`);
+  const search = () => searchFiles([join(dir, "projects")], [{ label: "address", text: addressFor("plain") }]), seen = [];
+  const look = (when) => seen.push(`${when}: ${search().hits.length}`);
+  // The things the eight sessions did as well: a message, a command, a longer answer, and going on after being killed.
+  start();
+  const ready = await toPrompt(pane, "plain"), answers = [ready.ok, await ask({ pane }, "MARK-PLAIN1") !== null];
+  look("after a message");
+  bashTask("plain", "echo hello");
+  answers.push(await ask({ pane }, "MARK-PLAIN2", 6000, "[[DO:plain]]") !== null);
+  press(pane, "enter"); // a question for the command, if there is one
+  answers.push(await ask({ pane }, "MARK-PLAIN3") !== null);
+  look("after a command");
+  for (const pid of sh("pgrep -x claude").split("\n").filter(Boolean)) if (sh(`readlink /proc/${pid}/cwd`) === project) process.kill(Number(pid), "SIGKILL");
+  await until(() => !/claude/.test(programs(pane).map((x) => x.name).join()), 5000);
+  start("--continue");
+  answers.push((await toPrompt(pane, "plain-again")).ok, await ask({ pane }, "MARK-PLAIN4") !== null);
+  look("after going on");
+  const found = search();
+  saveOut("plain-places.txt", `${found.around.join("\n")}\n`);
+  mark("P4", "control: Claude without Go-pilot writes the address into its own conversation files", found.hits.length > 0, "=", true, "", `${seen.join(", ")}; answered: ${answers.join(" ")}; files: ${found.files}`);
 }
 
 export async function nothingLeaked(extraFolder) {
@@ -63,6 +79,9 @@ export async function nothingLeaked(extraFolder) {
   const logins = names.map((n) => searchFiles(roots, login(n), [join(accountDir(n), "settings.json")], packages));
   const addresses = searchFiles(roots, names.flatMap(address), [...names.map(accountDir), join(HOME, ".claude/projects")], packages);
   saveOut("leak-places.txt", `${[...logins, addresses].flatMap((f) => f.around).join("\n")}\n`); // the words themselves are masked
+  const talks = searchFiles([join(HOME, ".claude/projects")], names.flatMap(address));
+  saveOut("address-in-conversations.txt", `${talks.around.join("\n")}\n`);
+  console.log(`(the address is in ${talks.hits.length} of ${talks.files} of Claude's own conversation files)`);
   const all = logins.flatMap((f) => f.hits);
   mark("P4", `login anywhere but in its own account's settings file (${logins[0].files} files searched)`, all.length, "=", 0, "", all.slice(0, 6).join(" ; "));
   mark("P4", `address outside the account folders and Claude's own conversation files (${addresses.files} files searched)`, addresses.hits.length, "=", 0, "", addresses.hits.slice(0, 6).join(" ; "));
