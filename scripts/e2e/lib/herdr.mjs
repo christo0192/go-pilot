@@ -27,9 +27,12 @@ export function shot(pane, name) {
 // Each key waits until the screen has changed, so no screen is answered twice.
 export async function toPrompt(pane, name, limitMs = 90_000) {
   const seen = [], end = Date.now() + limitMs;
+  let readySince = null;
   while (Date.now() < end) {
     const lines = screen(pane), kind = screenKind(lines);
-    if (kind === "ready") return { ok: true, seen };
+    // Claude can draw one more question over a prompt that was already there, so the prompt has to stay for a moment.
+    if (kind === "ready") { readySince ??= Date.now(); if (Date.now() - readySince >= 2500) return { ok: true, seen }; await sleep(100); continue; }
+    readySince = null;
     if (kind === "login") { shot(pane, `${name}-login`); return { ok: false, seen: [...seen, "login"] }; }
     const key = nextKey(kind, lines);
     if (!key) { await sleep(100); continue; }

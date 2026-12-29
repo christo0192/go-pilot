@@ -5,10 +5,11 @@
 import { spawn } from "node:child_process";
 import { openSync } from "node:fs";
 import { join } from "node:path";
-import { HERE, HOME, loadState, note, outFile, saveState, until } from "./lib/base.mjs";
+import { HERE, HOME, loadState, note, outFile, run, saveOut, saveState, until, userEnv } from "./lib/base.mjs";
 import { apiUp } from "./lib/apilog.mjs";
 import { mark, printVerdict } from "./lib/marks.mjs";
-import { claudeOf, addAccount, newSession, refreshPanes, startGopilot, writeMainSettings } from "./lib/product.mjs";
+import { claudeOf, addAccount, INSTALL, newSession, refreshPanes, startGopilot, writeMainSettings } from "./lib/product.mjs";
+import { readTap, whyRed } from "./mutate.mjs";
 import { askAll, herdrUp, shot } from "./lib/herdr.mjs";
 import { meminfo } from "./lib/memory.mjs";
 import { manyAtOnce, oneBigProgram, judgeKills, runawayPane, sixBuilds } from "./steps/load.mjs";
@@ -77,6 +78,13 @@ const STEPS = {
   p4a: accountsApart, p4b: nothingLeaked, p6: guardCases,
   // A failed installation is one failed mark; what was installed is still tried.
   installed: async (code) => mark("INSTALL", "install.sh --full on a machine with nothing installed: exit code", Number(code), "=", 0),
+  // The memory limits against the real systemd and kernel. It sets a small ceiling, so it runs before any session exists.
+  live: async () => {
+    const r = run(process.execPath, ["--test", "--test-reporter=tap", "src/limits/limits.live.test.mjs"], { cwd: INSTALL, env: userEnv({ GOPILOT_E2E: "1" }), timeout: 300_000 }), t = readTap(r.out);
+    saveOut("limits-live.txt", r.out + r.err);
+    mark("LIVE", "memory limits, tests against real systemd: passed", t.passed, ">=", 1);
+    mark("LIVE", "memory limits, tests against real systemd: failed or skipped", t.failed + t.skipped, "=", 0, "", t.failed ? whyRed(r.out).slice(0, 600) : "");
+  },
   verdict: (...ids) => printVerdict(ids),
 };
 const [step, ...args] = process.argv.slice(2);

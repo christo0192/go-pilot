@@ -52,8 +52,8 @@ jobs:
         if: matrix.part == 'asking-first'
         run: |
           step() { bash scripts/e2e/as-owner.sh /opt/harness/node /home/owner/harness/scripts/e2e/sessions.mjs "$@"; }
-          step start; step p6
-          step verdict INSTALL SELF P6
+          step live; step start; step p6
+          step verdict INSTALL SELF LIVE P6
       - name: Collect the evidence
         if: always()
         run: |

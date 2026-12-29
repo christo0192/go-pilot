@@ -82,7 +82,9 @@ const STEPS = {
     mark("P5", "rollback: exit code", r.code, "=", 0, "", (r.out + r.err).slice(-400));
     mark("P5", "rollback: the July version is back", git("rev-parse", "HEAD"), "=", own.old);
     // The July installer adds its own Herdr hook to ~/.claude/settings.json each time it runs; everything else must stay.
-    const withoutHooks = (text) => { try { return JSON.stringify({ ...JSON.parse(text), hooks: undefined }); } catch { return text; } };
+    // Herdr also sorts the keys when it writes the file, so the content is compared and not the order.
+    const sorted = (v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v;
+    const withoutHooks = (text) => { try { return JSON.stringify(sorted({ ...JSON.parse(text), hooks: undefined })); } catch { return text; } };
     STEPS.untouched("the rollback (apart from the July version's own hook)", (now, before) => withoutHooks(now) === withoutHooks(before));
     mark("P5", `rollback: session records are still in ${RECORDS.replace(HOME, "~")}`, recordNames().length, "=", before);
     mark("P5", "rollback: there were records to keep", before, ">=", 8);

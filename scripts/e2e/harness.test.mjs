@@ -47,6 +47,10 @@ test("Claude's own screens are told apart, and Enter alone never answers the tru
   assert.equal(nextKey("trust", [" Trust this folder?", "   No, exit", " ❯ Yes, I trust this folder"]), "enter");
   assert.equal(screenKind([" ────────────", "❯", " ────────────"]), "ready");
   assert.equal(screenKind(["Select login method:"]), "login");
+  const auto = ["  Make auto mode your default permission mode?", "  ❯ Yes, set auto mode as my default permission mode", "    No, keep manual mode"];
+  assert.equal(screenKind(auto), "automode");
+  assert.equal(nextKey("automode", auto), "down");
+  assert.equal(nextKey("automode", ["    Yes, set auto mode", "  ❯ No, keep manual mode"]), "enter");
   assert.equal(screenKind(["$ claude: command not found"]), "other");
   assert.equal(askedBy(["│ Hook PreToolUse:Bash requires confirmation for", "│ this command:", "Do you want to proceed?"]), "hook");
   assert.equal(askedBy(["Auto mode check unavailable", "Do you want to proceed?"]), null);
