@@ -88,7 +88,8 @@ For each project:
    `C:\My Projects\Shop`.
 3. Claude asks **"Do you trust the files in this folder?"** The marked answer is *No, exit*. Use the arrow
    keys to go to **Yes**, then press Enter. A new account may first show a colour theme and a safety page;
-   press Enter there.
+   press Enter there. Later Claude may ask whether *auto mode* should be your default. Both answers are fine:
+   Go-pilot still asks before Claude deletes, publishes or sends something.
 4. Type: *"Read HANDOVER.md and go on."*
 
 Go-pilot may tell you that `node_modules` was installed by Windows. Then ask Claude: *"Install the packages
