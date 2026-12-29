@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { loginStatus } from "./claude.mjs";
-import { gopilotPaths } from "./paths.mjs";
+import { entryAt, gopilotPaths } from "./paths.mjs";
 
 export const NAME = /^[a-z][a-z0-9-]{0,19}$/;
 export const YEAR_DAYS = 365;
@@ -22,8 +22,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 function problem(message, code = "ACCOUNT") {
   return Object.assign(new Error(message), { code });
 }
-
-const entryAt = (path) => lstatSync(path, { throwIfNoEntry: false });
 
 function privateDir(path) {
   if (existsSync(path)) return;

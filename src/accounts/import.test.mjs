@@ -53,6 +53,15 @@ test("copies the four parts after a yes, and only then", async () => {
   assert.match((await run(place, "yes\n")).text, /Nothing to copy/);
 });
 
+test("the import is offered for each part on its own, a plain file included", () => {
+  for (const path of ["agents/a.md", "commands/c.md", "skills/s/SKILL.md", "CLAUDE.md"]) {
+    const place = setup({ [path]: "x" });
+    assert.equal(importAvailable({ env: { HOME: place.linux }, windowsHome: place.windows }), place.source, path);
+  }
+  const plugin = setup({ "skills/p/.claude-plugin/plugin.json": "{}", "agents/.env": "x" });
+  assert.equal(importAvailable({ env: { HOME: plugin.linux }, windowsHome: plugin.windows }), null);
+});
+
 test("never settings, logins, hooks, plugins or keys, wherever they are", async () => {
   const place = setup({
     ...NORMAL,

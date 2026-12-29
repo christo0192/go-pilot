@@ -1,5 +1,18 @@
+import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+
+// What is at this path, links not followed; undefined when there is nothing.
+// Node hides "no such file" itself, but on Linux and macOS not the error for a
+// path that goes on below a plain file.
+export function entryAt(path) {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false });
+  } catch (error) {
+    if (error.code === "ENOTDIR") return undefined;
+    throw error;
+  }
+}
 
 export function gopilotPaths(env = process.env) {
   const home = env.HOME || homedir();

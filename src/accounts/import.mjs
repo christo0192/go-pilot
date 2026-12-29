@@ -1,12 +1,12 @@
 // gopilot import: copies skills, agents, commands and CLAUDE.md from the Windows
 // .claude folder into Linux ~/.claude. It adds files and never changes one.
 import {
-  closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync,
+  closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync,
   unlinkSync, writeSync,
 } from "node:fs";
 import { join, relative } from "node:path";
 import { createAsk, isYes } from "./ask.mjs";
-import { gopilotPaths } from "./paths.mjs";
+import { entryAt, gopilotPaths } from "./paths.mjs";
 import { windowsHomeFolder } from "./windows.mjs";
 
 const FOLDERS = ["skills", "agents", "commands"];
@@ -17,8 +17,6 @@ const PRIVATE = /^(?:\.claude\.json|\.?credentials.*|settings(?:\.local)?\.json|
 // A folder with one of these is a plugin or starts hooks by itself.
 const PLUGIN = [".claude-plugin", join("hooks", "hooks.json")];
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
-
-const entryAt = (path) => lstatSync(path, { throwIfNoEntry: false });
 
 function copyNew(from, to, block) {
   const source = openSync(from, constants.O_RDONLY | NOFOLLOW);
@@ -115,7 +113,7 @@ export function importAvailable({ env = process.env, windowsHome = windowsHomeFo
         if (!entryAt(join(source, name))?.isDirectory() || entryAt(join(mainClaude, name))?.isSymbolicLink()) return [];
         return readdirSync(join(source, name), { withFileTypes: true })
           .filter((entry) => (entry.isFile() || entry.isDirectory()) && !IGNORED.has(entry.name) && !PRIVATE.test(entry.name)
-            && !PLUGIN.some((mark) => entryAt(join(source, name, entry.name, mark))))
+            && !(entry.isDirectory() && PLUGIN.some((mark) => entryAt(join(source, name, entry.name, mark)))))
           .map((entry) => join(name, entry.name));
       }),
     ].some((name) => !entryAt(join(mainClaude, name)));

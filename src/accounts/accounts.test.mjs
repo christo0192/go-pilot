@@ -7,7 +7,7 @@ import { PassThrough } from "node:stream";
 import { accountWarnings, changeAccount, daysLeft, ensureFolder, listAccounts as realList, removeFolder, resolveAccount } from "./accounts.mjs";
 import { LOGIN_OVERRIDES, claudeEnv, loginStatus } from "./claude.mjs";
 import { main } from "./cli.mjs";
-import { gopilotPaths } from "./paths.mjs";
+import { entryAt, gopilotPaths } from "./paths.mjs";
 
 // Made-up values. If one of them shows up anywhere it should not, a test fails.
 const TOKEN = "dummy-token-PLANTED-0001";
@@ -79,6 +79,14 @@ function filesUnder(dir, skip, out = []) {
   }
   return out;
 }
+
+test("a path below a plain file is nothing, not an error", () => {
+  const { HOME } = newHome();
+  writeFileSync(join(HOME, "file"), "x");
+  assert.equal(entryAt(join(HOME, "file", "below")), undefined);
+  assert.equal(entryAt(join(HOME, "missing")), undefined);
+  assert.ok(entryAt(join(HOME, "file")).isFile());
+});
 
 test("without accounts, main is used with its variable unset", () => {
   const env = newHome();
