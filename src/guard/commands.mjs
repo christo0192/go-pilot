@@ -277,10 +277,10 @@ class Walk {
       do at += /o$/.test(words[at]) ? 2 : 1; while (/^[-+]/.test(words[at] ?? ""));
       return at < rest.length ? shell(rest[at]) : null;
     }
+    if (name === "su") { const at = words.indexOf("-c"); return at >= 0 && at + 1 < rest.length ? shell(rest[at + 1]) : null; }
     if (name === "script") return this.script(rest, words, again, shell);
     if (name === "tmux") return this.tmux(rest, words, again, shell);
     if (name === "screen") return again(rest.slice(skipOptions(words, "cehpStTX")));
-    if (name === "su") { const at = words.indexOf("-c"); return at >= 0 && at + 1 < rest.length ? shell(rest[at + 1]) : null; }
     if (POWERSHELLS.has(name)) return this.powershell(rest, words, io, shell);
     if (name === "cmd") {
       const at = words.findIndex((w) => /^\/{1,2}[ck]$/i.test(w));
