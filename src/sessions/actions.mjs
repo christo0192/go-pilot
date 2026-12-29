@@ -25,7 +25,7 @@ export function createActions(deps = {}) {
   const herdr = deps.herdr ?? createHerdr();
   const accountsPart = async () => deps.accounts ?? needPart("accounts");
   const limitsPart = async () => deps.limits ?? loadPart("limits");
-  const wait = { appear: 20_000, stop: 8_000, start: 40_000, ...deps.wait };
+  const wait = { appear: 20_000, stop: 8_000, start: 40_000, settle: 2_000, ...deps.wait };
   const running = deps.isRunning ?? isRunning;
 
   function show(name) {
@@ -33,11 +33,21 @@ export function createActions(deps = {}) {
     return workspace !== null && herdr.focus(workspace);
   }
 
+  // Right after Claude has ended, the window still needs a moment to report it.
+  async function settled(pane) {
+    let state = herdr.paneState(pane);
+    for (const until = Date.now() + wait.settle; state === "busy" && Date.now() < until;) {
+      await sleep(100);
+      state = herdr.paneState(pane);
+    }
+    return state;
+  }
+
   // A window of its own for the session: the old one when only its shell is left.
-  function windowFor(rec) {
+  async function windowFor(rec) {
     const old = herdr.workspaceOf(rec.pane);
     const mine = old && herdr.workspaces().find((w) => w.workspace_id === old)?.label === rec.name;
-    const state = mine ? herdr.paneState(rec.pane) : null;
+    const state = mine ? await settled(rec.pane) : null;
     if (state === "idle") return rec.pane;
     const pane = herdr.createWorkspace(rec.project, rec.name);
     if (state === "dead") herdr.closeWorkspace(old);
@@ -58,7 +68,7 @@ export function createActions(deps = {}) {
         return { status: ready.why, text: ready.text };
       }
       herdr.ensureServer();
-      const pane = windowFor(rec);
+      const pane = await windowFor(rec);
       updateSession(name, () => ({ pane }));
       const script = join(ROOT, "scripts", "gopilot-pane.sh").replaceAll("'", "'\\''");
       herdr.type(pane, `bash '${script}' ${name}`);
@@ -104,7 +114,9 @@ export function createActions(deps = {}) {
     return !lockOwner(runLock(name));
   }
 
-  const opened = (name, words) => result(0, show(name) ? words : `${words} Its window is in the list on the left.`);
+  // Typed in an ordinary terminal, the command shows nothing of the session itself.
+  const where = process.env.HERDR_ENV === "1" ? "" : " Look in the Go-pilot window.";
+  const opened = (name, words) => result(0, show(name) ? `${words}${where}` : `${words} Its window is in the list on the left of Go-pilot.`);
 
   async function startNow(name, words) {
     const done = await launch(name);
@@ -156,7 +168,7 @@ export function createActions(deps = {}) {
         const workspace = herdr.workspaceOf(rec?.pane);
         const mine = workspace && herdr.workspaces().find((w) => w.workspace_id === workspace)?.label === name;
         // Leave the window alone when the owner opened something else in it.
-        if (mine && herdr.panes(workspace).length === 1 && herdr.paneState(rec.pane) === "idle") herdr.closeWorkspace(workspace);
+        if (mine && herdr.panes(workspace).length === 1 && await settled(rec.pane) === "idle") herdr.closeWorkspace(workspace);
         return result(0, `"${name}" is closed. Its conversation is kept: gopilot open ${name}`);
       }, { waitMs: 45_000, busy: BUSY });
     },

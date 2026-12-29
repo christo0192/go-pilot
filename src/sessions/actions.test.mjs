@@ -39,7 +39,7 @@ function world({ silent = false, startsAfter = 0, names } = {}) {
     focus: (w) => { focused.push(w); return true; }, closeWorkspace: (w) => { closed.push(w); return spaces.delete(w); },
   };
   const limits = fakeLimits();
-  const actions = createActions({ herdr, accounts: fakeAccounts(home, names), limits, isRunning: (name) => alive.has(name), wait: { appear: 400, stop: 200, start: 600 } });
+  const actions = createActions({ herdr, accounts: fakeAccounts(home, names), limits, isRunning: (name) => alive.has(name), wait: { appear: 400, stop: 200, start: 600, settle: 300 } });
   return { actions, alive, typed, closed, focused, spaces, limits };
 }
 const closeAll = async () => { const { readAll } = await import("./store.mjs"); for (const rec of readAll().sessions) updateSession(rec.name, () => ({ want: "closed" })); };
@@ -90,6 +90,16 @@ test("open uses the old window when it is free, and replaces a dead one", async 
   await w.actions.open("two");
   assert.ok(w.spaces.has("w9"));
   assert.notEqual(getSession("two").pane, "w9:p1");
+});
+
+test("a window that is just becoming free is used again, not doubled", async () => {
+  createSession({ name: "soon", project, account: "work" });
+  const w = world();
+  w.spaces.set("w7", { label: "soon", state: "busy" });
+  updateSession("soon", () => ({ pane: "w7:p1" }));
+  setTimeout(() => { w.spaces.get("w7").state = "idle"; }, 120);
+  await w.actions.open("soon");
+  assert.equal(w.spaces.size, 1);
 });
 
 test("open --folder follows a moved project; a missing folder is named", async () => {
