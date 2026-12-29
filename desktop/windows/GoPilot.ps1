@@ -27,7 +27,7 @@ if ($Channel) {
 
 function Invoke-GoPilotWsl {
     param([Parameter(Mandatory)][string[]]$Arguments, [switch]$IgnoreExitCode)
-    & wsl.exe -d $Config.distro -u $Config.linuxUser -- @Arguments | ForEach-Object { Write-Host $_ }
+    & wsl.exe -d $Config.distro -u $Config.linuxUser --exec @Arguments | ForEach-Object { Write-Host $_ }
     $code = $LASTEXITCODE
     if (-not $IgnoreExitCode -and $code -ne 0) { throw "WSL command failed with exit code $code" }
     return $code
@@ -43,6 +43,14 @@ function Sync-InstalledAssets {
         -Distro $Config.distro -LinuxUser $Config.linuxUser `
         -RepoLinuxPath $Config.repoLinuxPath -RepoWindowsPath $Config.repoWindowsPath `
         -NoDesktopShortcut *> $null
+}
+
+# Without the pause, the next start would install the version again that the
+# person has just gone back from.
+$PauseMarker = Join-Path $InstallDir 'updates-paused.txt'
+function Set-AutoUpdate([bool]$Enabled) {
+    $Config.autoUpdate = $Enabled
+    $Config | ConvertTo-Json | Set-Content -Encoding UTF8 $ConfigPath
 }
 
 function Start-VoiceController {
@@ -61,7 +69,7 @@ try {
             if ($Config.autoUpdate) {
                 try {
                     Write-LauncherLog "automatic $($Config.updateChannel) update check"
-                    Invoke-GoPilotWsl -Arguments @('env', "CLAUDE_CONFIG_DIR=$($Config.claudeConfigLinuxPath)", 'bash', "$($Config.repoLinuxPath)/scripts/gopilot-update.sh", '--channel', $Config.updateChannel, '--auto') | Out-Null
+                    Invoke-GoPilotWsl -Arguments @('bash', "$($Config.repoLinuxPath)/scripts/gopilot-update.sh", '--channel', $Config.updateChannel, '--auto') | Out-Null
                     Sync-InstalledAssets
                 } catch {
                     # An unavailable update service must never prevent local work.
@@ -70,21 +78,27 @@ try {
             }
             if ($Config.autoStartVoice) { Start-VoiceController }
             $launchArgs = @(
-                'wsl.exe', '-d', $Config.distro, '-u', $Config.linuxUser, '--',
+                'wsl.exe', '-d', $Config.distro, '-u', $Config.linuxUser, '--exec',
                 'bash', "$($Config.repoLinuxPath)/scripts/gopilot-session.sh", 'attach'
             )
             if (Get-Command wt.exe -ErrorAction SilentlyContinue) {
                 Start-Process wt.exe -ArgumentList $launchArgs | Out-Null
             } else {
                 Start-Process wsl.exe -ArgumentList @(
-                    '-d', $Config.distro, '-u', $Config.linuxUser, '--',
+                    '-d', $Config.distro, '-u', $Config.linuxUser, '--exec',
                     'bash', "$($Config.repoLinuxPath)/scripts/gopilot-session.sh", 'attach'
                 ) | Out-Null
             }
         }
         'Update' {
-            $code = Invoke-GoPilotWsl -Arguments @('env', "CLAUDE_CONFIG_DIR=$($Config.claudeConfigLinuxPath)", 'bash', "$($Config.repoLinuxPath)/scripts/gopilot-update.sh", '--channel', $Config.updateChannel) -IgnoreExitCode
-            if ($code -eq 0) { Sync-InstalledAssets }
+            $code = Invoke-GoPilotWsl -Arguments @('bash', "$($Config.repoLinuxPath)/scripts/gopilot-update.sh", '--channel', $Config.updateChannel) -IgnoreExitCode
+            if ($code -eq 0) {
+                if (Test-Path $PauseMarker) {
+                    Set-AutoUpdate $true
+                    Remove-Item -Force $PauseMarker
+                }
+                Sync-InstalledAssets
+            }
             if (-not $Silent) {
                 $message = if ($code -eq 0) { 'Go-pilot is up to date.' } else { "Update stopped with exit code $code. See $LogPath" }
                 Add-Type -AssemblyName PresentationFramework
@@ -92,17 +106,23 @@ try {
             }
         }
         'Rollback' {
-            $code = Invoke-GoPilotWsl -Arguments @('env', "CLAUDE_CONFIG_DIR=$($Config.claudeConfigLinuxPath)", 'bash', "$($Config.repoLinuxPath)/scripts/gopilot-update.sh", '--rollback') -IgnoreExitCode
-            if ($code -eq 0) { Sync-InstalledAssets }
+            $code = Invoke-GoPilotWsl -Arguments @('bash', "$($Config.repoLinuxPath)/scripts/gopilot-update.sh", '--rollback') -IgnoreExitCode
+            if ($code -eq 0) {
+                if ($Config.autoUpdate) {
+                    Set-Content -Encoding UTF8 $PauseMarker 'Rollback switched automatic updates off. "Update Go-pilot" switches them on again.'
+                    Set-AutoUpdate $false
+                }
+                Sync-InstalledAssets
+            }
             if (-not $Silent) {
-                $message = if ($code -eq 0) { 'Go-pilot returned to the previously installed commit.' } else { "Rollback stopped with exit code $code. See $LogPath" }
+                $message = if ($code -eq 0) { 'Go-pilot is back on the previous version. Automatic updates are off until you choose "Update Go-pilot".' } else { "Rollback stopped with exit code $code. See $LogPath" }
                 Add-Type -AssemblyName PresentationFramework
                 [System.Windows.MessageBox]::Show($message, 'Go-pilot rollback') | Out-Null
             }
         }
         'Doctor' {
             $args = @(
-                'wsl.exe', '-d', $Config.distro, '-u', $Config.linuxUser, '--',
+                'wsl.exe', '-d', $Config.distro, '-u', $Config.linuxUser, '--exec',
                 'bash', '-lc', "cd '$($Config.repoLinuxPath)' && bash install.sh --doctor; printf '\nPress Enter to close...'; read"
             )
             if (Get-Command wt.exe -ErrorAction SilentlyContinue) {

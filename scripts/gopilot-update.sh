@@ -2,10 +2,16 @@
 # Safe in-place updater for the installer-managed Go-pilot checkout.
 set -euo pipefail
 
+# Windows launchers installed before December 2026 set this to the Windows
+# .claude folder. Nothing an update starts may write there.
+unset CLAUDE_CONFIG_DIR
+
 export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}/gopilot"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}/gopilot"
+# Not /tmp: on current Ubuntu that is memory, which the sessions need.
+CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}/gopilot"
 CHANNEL_FILE="$CONFIG_HOME/update-channel"
 STATE_FILE="$STATE_HOME/update-state.json"
 CHANNEL=""
@@ -45,7 +51,8 @@ fi
 
 validate_candidate() {
   local commit="$1" stage
-  stage="$(mktemp -d "${TMPDIR:-/tmp}/gopilot-update.XXXXXX")"
+  mkdir -p "$CACHE_HOME"
+  stage="$(mktemp -d "$CACHE_HOME/update.XXXXXX")"
   if ! git -C "$ROOT" worktree add --quiet --detach "$stage" "$commit"; then
     rmdir "$stage" 2>/dev/null || true
     return 1

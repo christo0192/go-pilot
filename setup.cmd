@@ -23,12 +23,13 @@ if not exist "%SETUP_PS%" (
 )
 
 pushd "%SETUP_DIR%"
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SETUP_PS%" -BootstrapPath "%SETUP_CMD%"
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SETUP_PS%" -BootstrapPath "%SETUP_CMD%" %*
 set "RC=%ERRORLEVEL%"
 popd
 if not "%RC%"=="0" (
   echo.
-  echo Go-pilot setup stopped. Review the error above, then run this file again.
+  echo Go-pilot setup stopped. The coloured line above, or in the second setup window,
+  echo says why and what to do. Then open this file again.
   pause
 )
 exit /b %RC%

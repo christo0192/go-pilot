@@ -34,11 +34,13 @@ case "$PHASE" in
     fi
     echo "node $(node -v 2>/dev/null || echo missing)"
 
-    log "Docker engine + compose plugin"
-    apt-get install -y docker.io docker-compose-v2
-
-    log "docker group for $TARGET_USER (takes effect after WSL restart)"
-    usermod -aG docker "$TARGET_USER"
+    log "Docker engine + compose plugin (only for the optional Mem0 memory)"
+    if apt-get install -y docker.io docker-compose-v2; then
+      log "docker group for $TARGET_USER (takes effect after WSL restart)"
+      usermod -aG docker "$TARGET_USER"
+    else
+      echo "Docker could not be installed. Setup goes on: sessions do not need it."
+    fi
 
     log "systemd on boot (/etc/wsl.conf) so dockerd starts automatically"
     if ! grep -qs 'systemd=true' /etc/wsl.conf; then
@@ -50,20 +52,20 @@ case "$PHASE" in
     ;;
 
   post-restart)
+    command -v docker >/dev/null 2>&1 || exit 0
     log "starting Docker daemon"
     if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files >/dev/null 2>&1; then
-      systemctl enable --now docker
+      systemctl enable --now docker || true
     else
       # systemd still not active (old WSL) — the classic service wrapper works.
-      service docker start
+      service docker start || true
     fi
     # Wait for the socket so the user phase's `docker compose up` never races it.
     for _ in $(seq 1 30); do
       docker info >/dev/null 2>&1 && { echo "docker daemon is up"; exit 0; }
       sleep 1
     done
-    echo "docker daemon did not come up within 30s" >&2
-    exit 1
+    echo "Docker did not start within 30 seconds. Setup goes on: only the optional Mem0 memory needs it."
     ;;
 
   *)
