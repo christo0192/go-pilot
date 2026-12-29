@@ -7,20 +7,50 @@
  },
  {
   "file": "src/sessions/events.mjs",
-  "find": "if (input.source !== \"compact\") fields.turn = \"idle\";",
-  "replace": "fields.turn = \"idle\";",
+  "find": "if (input.source !== \"compact\") Object.assign",
+  "replace": "Object.assign",
   "test": "src/sessions/events.test.mjs"
  },
  {
   "file": "src/sessions/events.mjs",
-  "find": "return other || rec.turn === \"idle\" ? null",
-  "replace": "return rec.turn === \"idle\" ? null",
+  "find": "if (other || rec.turn === \"idle\") return null;",
+  "replace": "if (rec.turn === \"idle\") return null;",
   "test": "src/sessions/events.test.mjs"
  },
  {
   "file": "src/sessions/events.mjs",
   "find": "input.notification_type === undefined || ",
   "replace": "",
+  "test": "src/sessions/events.test.mjs"
+ },
+ {
+  "file": "src/sessions/events.mjs",
+  "find": "return other ? null : answered(rec, input.agent_id);",
+  "replace": "return null;",
+  "test": "src/sessions/events.test.mjs"
+ },
+ {
+  "file": "src/sessions/events.mjs",
+  "find": "input.hook_event_name === \"Stop\" ? helpersOnly(rec, \"idle\") : ",
+  "replace": "",
+  "test": "src/sessions/events.test.mjs"
+ },
+ {
+  "file": "src/sessions/events.mjs",
+  "find": "!other && String(input.prompt).startsWith(\"<task-notification>\") ? helpersOnly(rec, \"busy\") : ",
+  "replace": "",
+  "test": "src/sessions/events.test.mjs"
+ },
+ {
+  "file": "src/sessions/asking.mjs",
+  "find": "one !== asker(agent) && one !== UNKNOWN",
+  "replace": "false",
+  "test": "src/sessions/events.test.mjs"
+ },
+ {
+  "file": "src/sessions/asking.mjs",
+  "find": "[...before.filter((one) => one !== UNKNOWN), who]",
+  "replace": "[who]",
   "test": "src/sessions/events.test.mjs"
  },
  {
@@ -172,6 +202,12 @@
   "find": "if (command === \"_event\") return (await import(\"../src/sessions/events.mjs\")).main(rest);",
   "replace": "if (command === \"_event\") return 2;",
   "test": "bin/gopilot.test.mjs"
+ },
+ {
+  "file": "src/guard/guard.mjs",
+  "find": "(rec) => answered(rec, agent)",
+  "replace": "() => ({ turn: \"busy\" })",
+  "test": "src/sessions/events.test.mjs"
  },
  {
   "file": "scripts/gopilot-pane.sh",

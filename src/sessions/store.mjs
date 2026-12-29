@@ -101,12 +101,3 @@ export function updateSession(name, change, waitMs) {
     return next;
   }, waitMs);
 }
-
-// For the guard, which runs before every command: no lock when nothing changes.
-export function setTurn(name, turn) {
-  if (!TURNS.has(turn)) return false;
-  const rec = getSession(name);
-  if (!rec) return false;
-  if (rec.turn === turn) return true;
-  return updateSession(name, () => ({ turn }), 1000) !== null;
-}

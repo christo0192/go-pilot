@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ownHome } from "./testing.mjs";
 
@@ -57,6 +57,94 @@ test("/clear and /resume move the record to the other conversation, in any order
   // The start event got lost: the next message still puts the record right.
   const lost = randomUUID(), rec = fire("prompt", at(lost));
   assert.deepEqual([rec.conversation, rec.turns], [lost, 1]);
+});
+
+const SUB = "a3637c0d504c89c9d", OTHER = "abeda527d297c5032";
+const asks = (id, agent) => at(id, { hook_event_name: "PermissionRequest", tool_name: "Bash", ...(agent && { agent_id: agent }) });
+const ran = (id, agent) => at(id, { hook_event_name: "PostToolUse", tool_name: "Bash", ...(agent && { agent_id: agent }) });
+const calm = () => { updateSession("shop", () => ({ turn: "busy", askers: [] })); return getSession("shop").conversation; };
+
+test("only the one who asked can end its question", () => {
+  const id = calm();
+  assert.equal(fire("notify", asks(id)).turn, "asking");
+  assert.equal(fire("tool", ran(id, SUB)).turn, "asking", "a helper in the background goes on while the owner is asked");
+  assert.equal(fire("tool", ran(id)).turn, "busy", "answered: the tool ran");
+  fire("notify", asks(id, SUB));
+  assert.equal(fire("tool", ran(id)).turn, "asking");
+  assert.equal(fire("tool", ran(id, SUB)).turn, "busy");
+});
+
+test("two questions at once: both must be answered, in any order", () => {
+  for (const order of [[SUB, undefined], [undefined, SUB]]) {
+    const id = calm();
+    fire("notify", asks(id, SUB));
+    fire("notify", asks(id));
+    fire("notify", at(id, { hook_event_name: "Notification", notification_type: "permission_prompt" }));
+    assert.equal(fire("tool", ran(id, order[0])).turn, "asking");
+    assert.equal(fire("tool", ran(id, order[1])).turn, "busy");
+  }
+});
+
+test("a helper's question stays when the main answer ends or another helper reports back", () => {
+  const id = calm();
+  fire("notify", asks(id, SUB));
+  assert.equal(fire("stop", at(id, { hook_event_name: "Stop" })).turn, "asking");
+  assert.equal(fire("prompt", at(id, { hook_event_name: "UserPromptSubmit", prompt: "<task-notification>\n<task-id>x" })).turn, "asking");
+  assert.equal(fire("tool", at(id, { hook_event_name: "SubagentStop", agent_id: OTHER })).turn, "asking");
+  assert.equal(fire("tool", at(id, { hook_event_name: "SubagentStop", agent_id: SUB })).turn, "busy", "it is gone, and so is its question");
+  for (const [word, input] of [["stop", { hook_event_name: "Interrupt" }], ["prompt", { prompt: "go on" }], ["start", { source: "resume" }]]) {
+    fire("notify", asks(id, SUB));
+    const rec = fire(word, at(id, input));
+    assert.notEqual(rec.turn, "asking", word);
+    assert.deepEqual(rec.askers, [], word);
+  }
+});
+
+test("a command of a helper passes the guard, and the question of Claude stays", () => {
+  const id = calm();
+  const guard = (agent) => {
+    const input = JSON.stringify(at(id, { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "echo hi" }, cwd: home, ...(agent && { agent_id: agent }) }));
+    const done = spawnSync(process.execPath, [BIN, "_guard"], { input, encoding: "utf8", timeout: 20_000, env: { ...process.env, GOPILOT_SESSION: "shop" } });
+    assert.equal(done.status + done.stdout, "0");
+    return getSession("shop").turn;
+  };
+  fire("notify", asks(id));
+  assert.equal(guard(SUB), "asking");
+  assert.equal(guard(), "busy");
+});
+
+test("after a tool the shell starts Go-pilot only while somebody asks", { skip: process.platform === "win32" && "the hook command is a Linux and macOS shell line" }, () => {
+  const settings = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../config/session-settings.json"), "utf8"));
+  const box = join(home, "hook box"), called = join(box, "called");
+  mkdirSync(join(box, ".local/bin"), { recursive: true });
+  // Stands for the installed command: notes that it was started.
+  writeFileSync(join(box, ".local/bin/gopilot"), `#!/bin/sh\necho "$*" >> "$HOME/called"\n`, { mode: 0o755 });
+  const id = calm();
+  const run = (event, name = "shop") => {
+    const env = { PATH: process.env.PATH, HOME: box, XDG_STATE_HOME: process.env.XDG_STATE_HOME, GOPILOT_SESSION: name };
+    const done = spawnSync("sh", ["-c", settings.hooks[event][0].hooks[0].command], { input: "{}", encoding: "utf8", env });
+    assert.equal(done.status + done.stdout + done.stderr, "0", event);
+  };
+  for (const event of ["PostToolUse", "PostToolUseFailure", "SubagentStop"]) { run(event); run(event, "nobody"); }
+  assert.equal(existsSync(called), false);
+  fire("notify", asks(id));
+  for (const event of ["PostToolUse", "PostToolUseFailure", "SubagentStop"]) run(event);
+  assert.equal(readFileSync(called, "utf8"), "_event tool\n".repeat(3));
+});
+
+test("a question from nobody known, an old record and a strange name all still work", () => {
+  const id = calm();
+  assert.equal(fire("notify", at(id, { notification_type: "permission_prompt" })).turn, "asking");
+  assert.equal(fire("tool", ran(id)).turn, "busy");
+  updateSession("shop", () => ({ turn: "asking", askers: undefined }));
+  assert.equal(fire("tool", ran(id, SUB)).turn, "busy", "a record from before knows no asker");
+  const rec = fire("notify", asks(id, "x".repeat(5000)));
+  assert.equal(rec.turn, "asking");
+  assert.doesNotMatch(JSON.stringify(rec), /xxxx/);
+  assert.equal(fire("tool", ran(id)).turn, "busy");
+  assert.equal(fire("tool", ran(id)).turn, "busy", "nothing to do when nobody asks");
+  updateSession("shop", () => ({ turn: "idle" }));
+  assert.equal(fire("tool", ran(id)).turn, "idle", "a late report never wakes a session");
 });
 
 test("a shortened conversation keeps working; a stopped session stays open", () => {

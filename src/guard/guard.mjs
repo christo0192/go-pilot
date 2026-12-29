@@ -50,29 +50,30 @@ const question = (reason) => JSON.stringify({
   hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: reason },
 });
 
-// The owner answered the last question, so the session is busy again.
-async function noLongerAsking(env) {
+// Whoever runs a command now, Claude or one of its helpers, has its answer.
+async function noLongerAsking(env, agent) {
   const name = env.GOPILOT_SESSION;
   if (!name || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(name)) return;
   const state = env.XDG_STATE_HOME || join(env.HOME || homedir(), ".local", "state");
   // Loading the session code costs time before every command, so look at the record first.
   if (JSON.parse(readFileSync(join(state, "gopilot", "sessions", `${name}.json`), "utf8")).turn !== "asking") return;
-  const { setTurn } = await import("../sessions/store.mjs");
-  await Promise.race([setTurn(name, "busy"), new Promise((done) => setTimeout(done, 1000).unref())]);
+  const [{ updateSession }, { answered }] = await Promise.all([import("../sessions/store.mjs"), import("../sessions/asking.mjs")]);
+  updateSession(name, (rec) => answered(rec, agent), 1000);
 }
 
 // Always returns 0. A question is the only thing it ever prints.
 export async function main() {
-  let result = null;
+  let result = null, input;
   try {
     let text = "";
     process.stdin.setEncoding("utf8");
     for await (const chunk of process.stdin) text += chunk;
-    result = judge(JSON.parse(text));
+    input = JSON.parse(text);
+    result = judge(input);
   } catch {
     result = { reason: COULD_NOT_READ };
   }
   if (result) writeSync(1, question(result.reason));
-  else await noLongerAsking(process.env).catch(() => {});
+  else await noLongerAsking(process.env, input.agent_id).catch(() => {});
   return 0;
 }
