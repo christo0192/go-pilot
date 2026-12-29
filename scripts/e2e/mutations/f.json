@@ -1,0 +1,62 @@
+[
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "if (existsSync(last.dir) && codeId(last.dir) === last.code) return;",
+    "replace": "return;",
+    "test": "scripts/auto-skill.test.mjs"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "|| !said.includes(flat(opts.quote))",
+    "replace": "",
+    "test": "scripts/auto-skill.test.mjs"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "if (n > MAX_IDLE) return \"\";",
+    "replace": "",
+    "test": "scripts/auto-skill.test.mjs"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "decision: \"block\"",
+    "replace": "decision: \"approve\"",
+    "test": "scripts/auto-skill.test.mjs"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "codeId(process.cwd()) === s.startCode",
+    "replace": "false",
+    "test": "scripts/auto-skill.test.mjs"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "GIT_OBJECT_DIRECTORY: join(tmp, \"objects\"), ",
+    "replace": "",
+    "test": "scripts/auto-skill.test.mjs"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "if (!open) return;",
+    "replace": "return;",
+    "test": "scripts/auto-skill.test.mjs"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "if (fresh.failed >= MAX_FAILED_CHECKS)",
+    "replace": "if (false)",
+    "test": "scripts/auto-skill.test.mjs"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "if (idle >= MAX_IDLE)",
+    "replace": "if (idle >= 1000 || idle >= MAX_IDLE && process.exit(0))",
+    "test": "scripts/auto-skill.test.mjs"
+  },
+  {
+    "file": "skills/gopilot-auto/auto.mjs",
+    "find": "if (bad.length) throw",
+    "replace": "if (false) throw",
+    "test": "scripts/auto-skill.test.mjs"
+  }
+]
