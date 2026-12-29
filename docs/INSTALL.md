@@ -60,7 +60,7 @@ runs in Linux and has its own login.
 This login lasts **one year**. Go-pilot warns you 30 days before it ends.
 
 > **What the one-year login cannot do:** it has no claude.ai connectors (Slack, Gmail, Drive, Notion and so
-> on) and no Remote Control. If you need those, add an account with the normal login instead:
+> on) and no Remote Control. If you need those, add an account with Claude's own login instead:
 > `gopilot account add <name> --normal`. That one lasts about 30 days.
 
 Treat the token like a password. Never send it to anybody. Go-pilot does not read, copy or send it.
@@ -102,9 +102,9 @@ Open **Go-pilot** from the Start menu. Home shows all your sessions:
 
 ```
 Go-pilot            Linux memory: 6.9 of 7.8 GB free
- 1  shop-site       main   working
- 2  call-reports    work   needs you
- 3  hiring-app      work   was cut off: open it and say "continue"
+ 1  web-shop        main   working
+ 2  photo-blog      work   needs you
+ 3  tax-tool        work   was cut off: open it and say "continue"
  n new   o open   c close   m move to another account   a accounts   p Pi   ? help
 ```
 
@@ -114,6 +114,12 @@ Go-pilot            Linux memory: 6.9 of 7.8 GB free
 - Closing the Go-pilot window does **not** stop your sessions. To stop one, press **c** in Home. Its
   conversation is kept.
 - The first start after an update can take a few minutes before a window appears. Wait; do not click again.
+
+**Give Claude a whole task**
+
+Type `/gopilot-auto` and then your task, for example `/gopilot-auto add a search field to the shop`. Claude
+works through it step by step without you typing "go on", asks before anything goes live, and ends with a
+report. [More about it](gopilot-auto.md)
 
 **Good to know**
 

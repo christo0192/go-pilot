@@ -11,9 +11,11 @@ Hardening + empirical validation on top of the tagged release.
   Nothing is sent until you type. The answer being written at that moment is lost.
 - Each session has a memory limit and all of them together have a ceiling, so one runaway program is
   stopped alone.
-- Several accounts at the same time, each with its own login. The normal login lasts one year; it has no
+- Several accounts at the same time, each with its own login. A login lasts one year; it has no
   claude.ai connectors and no Remote Control (`--normal` has them, for about 30 days).
 - Claude asks before deletion, production changes and messages to people. This is a seat belt, not a wall.
+- New skill `gopilot-auto`: one task from request to report, step by step, in Claude Code, Codex and Pi. It keeps
+  its own list of steps, does not accept a step without proof, and asks before it merges or publishes.
 - New command `gopilot` on the PATH: `new`, `open`, `close`, `list`, `restore`, `move`, `account`, `import`,
   `doctor`.
 

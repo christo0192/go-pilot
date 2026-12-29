@@ -7,9 +7,9 @@ at the same time; none waits for another. You use your own Claude subscription.
 
 ```
 Go-pilot            Linux memory: 6.9 of 7.8 GB free
- 1  shop-site       main   working
- 2  call-reports    work   needs you
- 3  hiring-app      work   was cut off: open it and say "continue"
+ 1  web-shop        main   working
+ 2  photo-blog      work   needs you
+ 3  tax-tool        work   was cut off: open it and say "continue"
  n new   o open   c close   m move to another account   a accounts   p Pi   ? help
 ```
 
@@ -20,14 +20,15 @@ Go-pilot            Linux memory: 6.9 of 7.8 GB free
 | Sessions side by side | Each session is a visible pane with its own project folder. Closing the window does not stop them. |
 | Crash recovery | After a crash or restart every open session comes back in the right project and account, with its conversation. The half-written answer is lost. Nothing continues until you type. |
 | Memory limits | Every session has a limit, and all of them together have a ceiling. A runaway build is stopped alone instead of taking the PC with it. |
-| Several accounts | Each account has its own login and works at the same time as the others. The normal login lasts a year. |
+| Several accounts | Each account has its own login and works at the same time as the others. A login lasts one year. |
 | Questions first | Claude asks before deleting files, touching production or sending something to people. |
+| One task, start to finish | Type `/gopilot-auto` and your task. The agent plans, builds, tests and reviews step by step and reports back. Also works in Codex and Pi. [How it works](docs/gopilot-auto.md) |
 | Updates | Only versions that passed all tests are installed, and you can go back one version. |
 
 **Limits, said plainly**
 
 - The one-year login has no claude.ai connectors (Slack, Gmail, Drive, Notion...) and no Remote Control. An
-  account added with `--normal` has them, but lasts about 30 days.
+  account added with `--normal` uses Claude's own login: it has them, but lasts about 30 days.
 - Asking first is a seat belt, not a wall: a script file that deletes things is not recognised.
 - When several heavy builds run at once, some may be stopped. The message says so.
 - The limits protect Linux. Windows can still run short of memory if you keep Claude Code sessions open in
@@ -127,6 +128,7 @@ src/                 # zero-dep Node ESM, node --test
   memory/            #   Tier-1 store + validation gate + promotion filter (Mem0 adapter)
   metrics/           #   per-run metrics + #10 acceptance report
   toolcall/          #   open-model tool-call validator + repair loop
+skills/gopilot-auto/ # the step-by-step skill for Claude Code, Codex and Pi
 desktop/windows/     # the Windows app: launcher, installer, voice
 deploy/              # docker-compose (Mem0 + LiteLLM), litellm.yaml, .env(.example)
 .pi/                 # Pi worker surface
